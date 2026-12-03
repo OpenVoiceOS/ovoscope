@@ -110,6 +110,24 @@ class StartAfterSwitchStop(FakeBackend):
         return super()._stop()
 
 
+class StartAfterStopped(FakeBackend):
+    """The stop() of a switched track reports STOPPED, then the TRACK_START
+    of the next track, so no STOPPED follows the TRACK_START."""
+
+    switching = False
+
+    def play(self):
+        self.switching = self.playing
+        super().play()
+
+    def _stop(self):
+        stopped = super()._stop()
+        if self.switching:
+            self.switching = False
+            self.report(PlaybackEvent.TRACK_START, uri=self.uri)
+        return stopped
+
+
 class SerializedStart(FakeBackend):
     """Conforming: a switched track starts on a worker thread that waits for
     ``go``. ``_stop`` lets the start finish, then reports STOPPED itself, because
@@ -259,6 +277,7 @@ MUTATIONS = {
     StopReportsEndOfMedia: {"test_stop_reports_only_stopped",
                             "test_stop_during_track_switch_reports_only_stopped"},
     StartAfterSwitchStop: {"test_stop_during_track_switch_reports_only_stopped"},
+    StartAfterStopped: {"test_stop_during_track_switch_reports_only_stopped"},
     FailedStartWithoutUri: {"test_failed_start_error_carries_uri"},
     TrackStartBeforeError: {"test_failed_start_reports_no_track_start"},
     ResumeReportsTrackStart: {"test_pause_resume_reports_no_track_start"},

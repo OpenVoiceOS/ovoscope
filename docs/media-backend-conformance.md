@@ -131,6 +131,8 @@ Each test quotes the template clause that it checks in its docstring. The clause
 | During a switch to a second track, an `END_OF_MEDIA` or `ERROR` names the first track. | `MediaBackend.report`: the uri lets the daemon "detect and drop a stale event" | `test_switch_end_events_name_first_track` |
 | A late end event of an earlier track carries the uri of that track. | `MediaBackend.report`: "a late callback from a previous track's watcher thread" | `test_late_event_carries_earlier_uri` |
 
+A `TRACK_START` reported after `stop()` clears the stop flag of the template (`MediaBackend.report`). Then `report_track_end` reports `END_OF_MEDIA`, not `STOPPED`. Thus a backend whose start can report after `stop()` must report `STOPPED` itself.
+
 ### Not checked
 
 The template does not state these rules, so the harness has no test for them:

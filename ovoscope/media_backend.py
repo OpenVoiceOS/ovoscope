@@ -62,26 +62,34 @@ class MediaBackendConformanceHarness(unittest.TestCase):
 
     Optional capabilities, each with a class attribute and a driver method:
 
-    - ``supports_pause``: ``pause()`` and ``resume()`` work.
-    - ``supports_failed_start`` with ``fail_next_start()``: the next
+    - ``SUPPORTS_PAUSE``: ``pause()`` and ``resume()`` work. ``None`` reads
+      the backend's ``can_pause``.
+    - ``SUPPORTS_FAILED_START`` with ``fail_next_start()``: the next
       ``load_track`` or ``play`` fails.
-    - ``supports_late_event`` with ``late_event_from(uri)``: the fake player
+    - ``SUPPORTS_LATE_EVENT`` with ``late_event_from(uri)``: the fake player
       sends an end event for the earlier track ``uri``.
-    - ``check_failed_start_order``: opt in to a rule that the template does
-      not state (see ``test_failed_start_reports_no_track_start``).
+    - ``CHECK_FAILED_START_ORDER`` and ``CHECK_RESUME_NO_TRACK_START``: opt
+      in to rules that the template does not state.
 
     ``settle()`` blocks until the fake player has no work left. Override it
     when the backend reports from a thread. The harness itself does not
     sleep: it waits for an expected event up to ``event_timeout`` seconds.
     """
 
-    supports_pause: ClassVar[bool] = False
-    supports_failed_start: ClassVar[bool] = False
-    supports_late_event: ClassVar[bool] = False
-    check_failed_start_order: ClassVar[bool] = False
+    __test__ = False
+
+    SUPPORTS_PAUSE: ClassVar[Optional[bool]] = None
+    SUPPORTS_FAILED_START: ClassVar[bool] = False
+    SUPPORTS_LATE_EVENT: ClassVar[bool] = False
+    CHECK_FAILED_START_ORDER: ClassVar[bool] = False
+    CHECK_RESUME_NO_TRACK_START: ClassVar[bool] = False
     event_timeout: ClassVar[float] = 5.0
     uri_a: ClassVar[str] = "file:///ovoscope/track_a.wav"
     uri_b: ClassVar[str] = "file:///ovoscope/track_b.wav"
+
+    def __init_subclass__(cls, **kwargs):
+        super().__init_subclass__(**kwargs)
+        cls.__test__ = True
 
     # driver -------------------------------------------------------------
 
@@ -114,7 +122,10 @@ class MediaBackendConformanceHarness(unittest.TestCase):
         self.addCleanup(self.backend.shutdown)
 
     def _require(self, capability: str) -> None:
-        if not getattr(self, capability):
+        value = getattr(self, capability)
+        if capability == "SUPPORTS_PAUSE" and value is None:
+            value = self.backend.can_pause
+        if not value:
             self.skipTest(f"{type(self).__name__} does not declare {capability}")
 
     def _describe(self, events: List[RecordedEvent]) -> str:
@@ -175,7 +186,17 @@ class MediaBackendConformanceHarness(unittest.TestCase):
         mark = self.recorder.mark()
         self.backend.stop()
         self.settle()
-        self._assert_only_stopped(self.recorder.since(mark))
+        events = self.recorder.since(mark)
+        rest = list(events)
+        names = [e for e, _ in rest]
+        # The start of the second track may still report: allowed when a
+        # STOPPED follows it.
+        while PlaybackEvent.TRACK_START in names:
+            index = names.index(PlaybackEvent.TRACK_START)
+            self.assertIn(PlaybackEvent.STOPPED, names[index:],
+                          f"after stop(): {self._describe(events)}")
+            del names[index], rest[index]
+        self._assert_only_stopped(rest)
 
     def _assert_only_stopped(self, events: List[RecordedEvent]) -> None:
         others = [e for e, _ in events if e is not PlaybackEvent.STOPPED]
@@ -184,7 +205,7 @@ class MediaBackendConformanceHarness(unittest.TestCase):
 
     def test_failed_start_error_carries_uri(self):
         """report(): "Plugins SHOULD attach the uri ... ERROR"."""
-        self._require("supports_failed_start")
+        self._require("SUPPORTS_FAILED_START")
         events, loaded = self._failed_start()
         if not loaded:
             self.assertEqual(events, [], "load_track: 'Reports nothing'")
@@ -196,8 +217,8 @@ class MediaBackendConformanceHarness(unittest.TestCase):
 
     def test_failed_start_reports_no_track_start(self):
         """Opt-in: the template states no order for a failed start."""
-        self._require("supports_failed_start")
-        self._require("check_failed_start_order")
+        self._require("SUPPORTS_FAILED_START")
+        self._require("CHECK_FAILED_START_ORDER")
         events, _ = self._failed_start()
         names = [e for e, _ in events]
         self.assertNotIn(PlaybackEvent.TRACK_START, names,
@@ -214,23 +235,30 @@ class MediaBackendConformanceHarness(unittest.TestCase):
         self.settle()
         return self.recorder.since(mark), True
 
-    def test_pause_resume_reports_no_track_start(self):
+    def test_pause_resume_order(self):
         """PlaybackEvent: PAUSED and RESUMED are "observation-only and optional"."""
-        self._require("supports_pause")
+        names = [e for e, _ in self._pause_resume()]
+        if PlaybackEvent.PAUSED in names and PlaybackEvent.RESUMED in names:
+            self.assertLess(names.index(PlaybackEvent.PAUSED),
+                            names.index(PlaybackEvent.RESUMED),
+                            self._describe(self.recorder.since(0)))
+
+    def test_pause_resume_reports_no_track_start(self):
+        """Opt-in: the template does not state this rule."""
+        self._require("CHECK_RESUME_NO_TRACK_START")
+        events = self._pause_resume()
+        names = [e for e, _ in events]
+        self.assertNotIn(PlaybackEvent.TRACK_START, names,
+                         f"pause/resume: {self._describe(events)}")
+
+    def _pause_resume(self) -> List[RecordedEvent]:
+        self._require("SUPPORTS_PAUSE")
         self.start(self.uri_a)
         mark = self.recorder.mark()
         self.backend.pause()
         self.backend.resume()
         self.settle()
-        events = self.recorder.since(mark)
-        names = [e for e, _ in events]
-        allowed = (PlaybackEvent.PAUSED, PlaybackEvent.RESUMED)
-        self.assertTrue(all(e in allowed for e in names),
-                        f"pause/resume: {self._describe(events)}")
-        if PlaybackEvent.PAUSED in names and PlaybackEvent.RESUMED in names:
-            self.assertLess(names.index(PlaybackEvent.PAUSED),
-                            names.index(PlaybackEvent.RESUMED),
-                            self._describe(events))
+        return self.recorder.since(mark)
 
     def test_switch_end_events_name_first_track(self):
         """report(): the uri lets the daemon "drop a stale event"."""
@@ -246,7 +274,7 @@ class MediaBackendConformanceHarness(unittest.TestCase):
 
     def test_late_event_carries_earlier_uri(self):
         """report(): "a late callback from a previous track" carries its uri."""
-        self._require("supports_late_event")
+        self._require("SUPPORTS_LATE_EVENT")
         self.start(self.uri_a)
         self.start(self.uri_b)
         mark = self.recorder.mark()

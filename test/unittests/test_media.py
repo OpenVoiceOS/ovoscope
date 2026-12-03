@@ -20,7 +20,7 @@ from unittest.mock import MagicMock
 
 from ovos_bus_client.message import Message
 from ovos_utils.fakebus import FakeBus
-from ovos_utils.ocp import MediaState
+from ovos_utils.ocp import MediaState, PlayerState
 
 from ovoscope.media import MockOCPBackend, OCPCaptureSession, OCPPlayerHarness
 
@@ -224,14 +224,14 @@ except ImportError:
 
 
 if _HAS_OVOS_MEDIA:
-    from ovos_plugin_manager.templates.media import AudioPlayerBackend
+    from ovos_plugin_manager.templates.media import AudioPlayerBackend, PlaybackEvent
 
     class _RecordingBackend(AudioPlayerBackend):
         """A real OCP ``MediaBackend`` stand-in built by a factory.
 
         Subclasses the genuine ``AudioPlayerBackend`` (not ``MockOCPBackend``) so
-        its ``load_track`` emits the real ``ovos.common_play.media.state``
-        ``LOADED_MEDIA`` event the live ``AudioService`` routes on. Records the uri
+        the live ``AudioService`` drives it through the v2 verbs and turns its
+        ``report(PlaybackEvent)`` calls into bus messages. Records the uri
         its ``play()`` is driven with — analogous to a Music Assistant backend
         calling ``client.play_media(uri)`` — so a test can assert the player's play
         path actually reached the injected backend.
@@ -241,15 +241,21 @@ if _HAS_OVOS_MEDIA:
             super().__init__(config={}, bus=bus)
             self.play_calls = []
             self.is_playing = False
+            self._uri = None
 
         def supported_uris(self):
             return ["library", "http", "https"]
 
-        def play(self, repeat: bool = False):
-            self.is_playing = True
-            self.play_calls.append(self._now_playing)
+        def load_track(self, uri, metadata=None):
+            self._uri = uri
+            return True
 
-        def stop(self):
+        def play(self):
+            self.is_playing = True
+            self.play_calls.append(self._uri)
+            self.report(PlaybackEvent.TRACK_START, uri=self._uri)
+
+        def _stop(self):
             self.is_playing = False
             return True
 
@@ -273,6 +279,53 @@ if _HAS_OVOS_MEDIA:
 
         def set_track_position(self, milliseconds):
             pass
+
+
+@pytest.mark.skipif(not _HAS_OVOS_MEDIA,
+                    reason="requires the [media] extra (ovos-media)")
+class TestOCPPlayerHarnessV2Reports:
+    """The harness simulate_* verbs reach ovos-media as v2 PlaybackEvents."""
+
+    def _run(self, verb):
+        import json
+        from ovos_utils.ocp import MediaEntry, PlaybackType
+        with OCPPlayerHarness(backend_factory=_RecordingBackend) as h:
+            seen = []
+            h.bus.on("message", lambda m: seen.append(json.loads(m)))
+            h.play(MediaEntry(uri="library://track/42",
+                              playback=PlaybackType.AUDIO))
+            getattr(h, verb)()
+            h.assert_player_state(PlayerState.STOPPED)
+            states = {t: [m["data"]["state"] for m in seen if m["type"] == t]
+                      for t in ("ovos.common_play.media.state",
+                                "ovos.common_play.track.state")}
+        return states
+
+    def test_natural_end(self) -> None:
+        from ovos_utils.ocp import TrackState
+        states = self._run("simulate_track_end")
+        assert states["ovos.common_play.media.state"] == [
+            MediaState.LOADED_MEDIA, MediaState.END_OF_MEDIA]
+        assert states["ovos.common_play.track.state"] == [
+            TrackState.PLAYING_AUDIO]
+
+    def test_error(self) -> None:
+        states = self._run("simulate_invalid_stream")
+        assert states["ovos.common_play.media.state"] == [
+            MediaState.LOADED_MEDIA, MediaState.INVALID_MEDIA]
+
+    def _playing(self, h):
+        from ovos_utils.ocp import MediaEntry, PlaybackType
+        h.play(MediaEntry(uri="library://track/42", playback=PlaybackType.AUDIO))
+        h.assert_player_state(PlayerState.PLAYING)
+
+    def test_external_pause_and_resume_reach_the_player(self) -> None:
+        with OCPPlayerHarness(backend_factory=_RecordingBackend) as h:
+            self._playing(h)
+            h.backend.report(PlaybackEvent.PAUSED)
+            h.assert_player_state(PlayerState.PAUSED)
+            h.backend.report(PlaybackEvent.RESUMED)
+            h.assert_player_state(PlayerState.PLAYING)
 
 
 @pytest.mark.skipif(not _HAS_OVOS_MEDIA,

@@ -377,8 +377,11 @@ class OCPPlayerHarness:
                 # player's playback path actually drives the real backend (e.g. asserting
                 # a Music Assistant client's play_media() call).
                 from ovos_media.media_backends.audio import AudioService as _RealAudioService
-                audio_svc = _RealAudioService(self.bus, config={"audio_players": {}},
-                                              autoload=False)
+                audio_svc = _RealAudioService(
+                    self.bus, config={"audio_players": {}}, autoload=False,
+                    on_stop=self.player._on_backend_stop,
+                    on_external_event=self.player._on_backend_external_event,
+                    play_message_provider=lambda: self.player._play_message)
                 self.player.audio_service = audio_svc
                 # Deferred uris (e.g. library://, {sei}//) are resolved by the OCP
                 # pipeline's stream extractors *before* the player sees them; this
@@ -387,7 +390,6 @@ class OCPPlayerHarness:
                 self.player.validate_stream = lambda: True
                 audio_svc.services = [self.backend]
                 audio_svc.default = self.backend
-                self.backend.set_track_start_callback(audio_svc.track_start)
                 # load_services() (skipped with autoload=False) would register these.
                 # handle_play routed the per-namespace ovos.{ns}.service.play bus
                 # topic on builds that had it; newer ovos-media dropped that whole
@@ -562,9 +564,15 @@ class OCPPlayerHarness:
 
         Triggers ``OCPMediaPlayer.handle_player_media_update`` →
         ``handle_playback_ended``, which auto-advances the queue when
-        ``autoplay`` is enabled.
+        ``autoplay`` is enabled. A factory-built (v2) backend reports
+        ``PlaybackEvent.END_OF_MEDIA`` with the loaded uri instead.
         """
-        self.backend.simulate_end()
+        if self.backend_factory is None:
+            self.backend.simulate_end()
+        else:
+            from ovos_plugin_manager.templates.media import PlaybackEvent
+            self.backend.report(PlaybackEvent.END_OF_MEDIA,
+                                uri=self.player.audio_service._current_uri)
         time.sleep(0.05)
 
     def simulate_invalid_stream(self) -> None:
@@ -572,9 +580,16 @@ class OCPPlayerHarness:
 
         Triggers ``OCPMediaPlayer.handle_player_media_update`` →
         ``handle_invalid_media``, then ``play_next()`` when ``autoplay`` is
-        enabled.
+        enabled. A factory-built (v2) backend reports ``PlaybackEvent.ERROR``
+        with the loaded uri instead.
         """
-        self.backend.simulate_invalid_stream()
+        if self.backend_factory is None:
+            self.backend.simulate_invalid_stream()
+        else:
+            from ovos_plugin_manager.templates.media import PlaybackEvent
+            self.backend.report(PlaybackEvent.ERROR,
+                                uri=self.player.audio_service._current_uri,
+                                error="simulated invalid stream")
         time.sleep(0.05)
 
     # ------------------------------------------------------------------

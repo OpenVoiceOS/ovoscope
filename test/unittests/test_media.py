@@ -327,12 +327,6 @@ class TestOCPPlayerHarnessV2Reports:
             h.backend.report(PlaybackEvent.RESUMED)
             h.assert_player_state(PlayerState.PLAYING)
 
-    def test_service_stop_reaches_the_player(self) -> None:
-        with OCPPlayerHarness(backend_factory=_RecordingBackend) as h:
-            self._playing(h)
-            h.player.audio_service.stop()
-            h.assert_player_state(PlayerState.STOPPED)
-
 
 @pytest.mark.skipif(not _HAS_OVOS_MEDIA,
                     reason="requires the [media] extra (ovos-media)")

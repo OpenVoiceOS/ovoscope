@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.12.2a1](https://github.com/OpenVoiceOS/ovoscope/tree/1.12.2a1) (2026-12-03)
+
+[Full Changelog](https://github.com/OpenVoiceOS/ovoscope/compare/1.12.1a1...1.12.2a1)
+
+**Merged pull requests:**
+
+- fix: drive factory-built backends through the MediaBackend v2 API [\#238](https://github.com/OpenVoiceOS/ovoscope/pull/238) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
+
 ## [1.12.1a1](https://github.com/OpenVoiceOS/ovoscope/tree/1.12.1a1) (2026-10-27)
 
 [Full Changelog](https://github.com/OpenVoiceOS/ovoscope/compare/1.12.0a3...1.12.1a1)
@@ -369,10 +377,6 @@
 ## [1.6.3a2](https://github.com/OpenVoiceOS/ovoscope/tree/1.6.3a2) (2026-07-31)
 
 [Full Changelog](https://github.com/OpenVoiceOS/ovoscope/compare/1.6.3a1...1.6.3a2)
-
-**Merged pull requests:**
-
-- docs: gui-testing.md matches the exact-match assertion semantics [\#125](https://github.com/OpenVoiceOS/ovoscope/pull/125) ([JarbasAl](https://github.com/JarbasAl))
 
 ## [1.6.3a1](https://github.com/OpenVoiceOS/ovoscope/tree/1.6.3a1) (2026-07-31)
 

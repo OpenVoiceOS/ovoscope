@@ -314,6 +314,25 @@ class TestOCPPlayerHarnessV2Reports:
         assert states["ovos.common_play.media.state"] == [
             MediaState.LOADED_MEDIA, MediaState.INVALID_MEDIA]
 
+    def _playing(self, h):
+        from ovos_utils.ocp import MediaEntry, PlaybackType
+        h.play(MediaEntry(uri="library://track/42", playback=PlaybackType.AUDIO))
+        h.assert_player_state(PlayerState.PLAYING)
+
+    def test_external_pause_and_resume_reach_the_player(self) -> None:
+        with OCPPlayerHarness(backend_factory=_RecordingBackend) as h:
+            self._playing(h)
+            h.backend.report(PlaybackEvent.PAUSED)
+            h.assert_player_state(PlayerState.PAUSED)
+            h.backend.report(PlaybackEvent.RESUMED)
+            h.assert_player_state(PlayerState.PLAYING)
+
+    def test_service_stop_reaches_the_player(self) -> None:
+        with OCPPlayerHarness(backend_factory=_RecordingBackend) as h:
+            self._playing(h)
+            h.player.audio_service.stop()
+            h.assert_player_state(PlayerState.STOPPED)
+
 
 @pytest.mark.skipif(not _HAS_OVOS_MEDIA,
                     reason="requires the [media] extra (ovos-media)")

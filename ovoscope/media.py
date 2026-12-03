@@ -26,7 +26,6 @@ Classes:
 
 import dataclasses
 import time
-from functools import partial
 from typing import Callable, List, Optional
 from unittest.mock import MagicMock, patch
 
@@ -391,9 +390,6 @@ class OCPPlayerHarness:
                 self.player.validate_stream = lambda: True
                 audio_svc.services = [self.backend]
                 audio_svc.default = self.backend
-                # load_services() binds each backend's reporter this way.
-                self.backend.bind_event_reporter(
-                    partial(audio_svc._handle_backend_event, self.backend))
                 # load_services() (skipped with autoload=False) would register these.
                 # handle_play routed the per-namespace ovos.{ns}.service.play bus
                 # topic on builds that had it; newer ovos-media dropped that whole

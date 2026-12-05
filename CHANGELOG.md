@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.13.0a2](https://github.com/OpenVoiceOS/ovoscope/tree/1.13.0a2) (2026-12-05)
+
+[Full Changelog](https://github.com/OpenVoiceOS/ovoscope/compare/1.13.0a1...1.13.0a2)
+
+**Merged pull requests:**
+
+- test: wait for the player state instead of sleeping [\#186](https://github.com/OpenVoiceOS/ovoscope/pull/186) ([JarbasAl](https://github.com/JarbasAl))
+
 ## [1.13.0a1](https://github.com/OpenVoiceOS/ovoscope/tree/1.13.0a1) (2026-12-03)
 
 [Full Changelog](https://github.com/OpenVoiceOS/ovoscope/compare/1.12.2a1...1.13.0a1)
@@ -369,10 +377,6 @@
 ## [1.6.5a1](https://github.com/OpenVoiceOS/ovoscope/tree/1.6.5a1) (2026-08-11)
 
 [Full Changelog](https://github.com/OpenVoiceOS/ovoscope/compare/1.6.4a1...1.6.5a1)
-
-**Merged pull requests:**
-
-- fix: resolve unbounded get\_response\(\) hang on FakeBus [\#130](https://github.com/OpenVoiceOS/ovoscope/pull/130) ([JarbasAl](https://github.com/JarbasAl))
 
 ## [1.6.4a1](https://github.com/OpenVoiceOS/ovoscope/tree/1.6.4a1) (2026-08-02)
 

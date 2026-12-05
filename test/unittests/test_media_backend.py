@@ -1,0 +1,379 @@
+"""Mutation proof for ovoscope.media_backend.
+
+A conforming fake backend passes every contract test. Each broken variant
+breaks one rule, and only the tests for that rule fail.
+"""
+import io
+import re
+import threading
+import unittest
+from pathlib import Path
+
+import pytest
+
+try:
+    from ovos_plugin_manager.templates.media import AudioPlayerBackend, PlaybackEvent
+except ImportError:
+    pytest.skip("ovoscope.media_backend needs ovos-plugin-manager>=3.0.0a1",
+                allow_module_level=True)
+
+from ovoscope import media_backend
+
+
+class FakeBackend(AudioPlayerBackend):
+    """Conforming backend. The ``on_*`` methods are the fake player's callbacks."""
+
+    def __init__(self, config=None, bus=None):
+        super().__init__(config, bus)
+        self.uri = None
+        self.playing = False
+        self.fail_next = False
+
+    def supported_uris(self):
+        return ["file"]
+
+    def load_track(self, uri, metadata=None):
+        self.uri = uri
+        return True
+
+    def play(self):
+        if self.fail_next:
+            self.fail_next = False
+            self.start_failed()
+            return
+        self.playing = True
+        self.report(PlaybackEvent.TRACK_START, uri=self.uri)
+
+    def start_failed(self):
+        self.report_track_end(uri=self.uri, error="no such file")
+
+    def _stop(self):
+        if not self.playing:
+            return False
+        self.playing = False
+        self.report_track_end(uri=self.uri)
+        return True
+
+    def pause(self):
+        self.report(PlaybackEvent.PAUSED, uri=self.uri)
+
+    def resume(self):
+        self.report(PlaybackEvent.RESUMED, uri=self.uri)
+
+    def on_eof(self):
+        self.playing = False
+        self.report_track_end(uri=self.uri)
+
+    def on_decode_error(self):
+        self.playing = False
+        self.report_track_end(uri=self.uri, error="decode error")
+
+    def on_player_end(self, uri):
+        self.report_track_end(uri=uri)
+
+
+class EndOfMediaWithoutUri(FakeBackend):
+    def on_eof(self):
+        self.playing = False
+        self.report(PlaybackEvent.END_OF_MEDIA)
+
+
+class ErrorWithoutUri(FakeBackend):
+    def on_decode_error(self):
+        self.playing = False
+        self.report(PlaybackEvent.ERROR, error="decode error")
+
+
+class StopReportsEndOfMedia(FakeBackend):
+    def _stop(self):
+        if not self.playing:
+            return False
+        self.playing = False
+        self.report(PlaybackEvent.END_OF_MEDIA, uri=self.uri)
+        return True
+
+
+class StartAfterSwitchStop(FakeBackend):
+    """The stop() of a switched track reports TRACK_START first, which
+    clears the stop flag, so the end is END_OF_MEDIA."""
+
+    switching = False
+
+    def play(self):
+        self.switching = self.playing
+        super().play()
+
+    def _stop(self):
+        if self.switching:
+            self.switching = False
+            self.report(PlaybackEvent.TRACK_START, uri=self.uri)
+        return super()._stop()
+
+
+class StartAfterStopped(FakeBackend):
+    """The stop() of a switched track reports STOPPED, then the TRACK_START
+    of the next track, so no STOPPED follows the TRACK_START."""
+
+    switching = False
+
+    def play(self):
+        self.switching = self.playing
+        super().play()
+
+    def _stop(self):
+        stopped = super()._stop()
+        if self.switching:
+            self.switching = False
+            self.report(PlaybackEvent.TRACK_START, uri=self.uri)
+        return stopped
+
+
+class SerializedStart(FakeBackend):
+    """Conforming: a switched track starts on a worker thread that waits for
+    ``go``. ``_stop`` lets the start finish, then reports STOPPED itself, because
+    the TRACK_START cleared the stop flag of ``report_track_end``."""
+
+    worker = None
+
+    def __init__(self, config=None, bus=None):
+        super().__init__(config, bus)
+        self.go = threading.Event()
+
+    def play(self):
+        if not self.playing:
+            return super().play()
+        self.go.clear()
+        self.worker = threading.Thread(target=self._start_up)
+        self.worker.start()
+
+    def _start_up(self):
+        self.go.wait()
+        self.report(PlaybackEvent.TRACK_START, uri=self.uri)
+
+    def release(self):
+        self.go.set()
+        if self.worker is not None:
+            self.worker.join()
+            self.worker = None
+
+    def _stop(self):
+        self.release()
+        if not self.playing:
+            return False
+        self.playing = False
+        self.report(PlaybackEvent.STOPPED, uri=self.uri)
+        return True
+
+
+class ErrorNotString(FakeBackend):
+    def on_decode_error(self):
+        self.playing = False
+        self.report(PlaybackEvent.ERROR, error=RuntimeError("decode"), uri=self.uri)
+
+
+class ResumedBeforePaused(FakeBackend):
+    def pause(self):
+        self.report(PlaybackEvent.RESUMED, uri=self.uri)
+
+    def resume(self):
+        self.report(PlaybackEvent.PAUSED, uri=self.uri)
+
+
+class LoadFalseReportsError(FakeBackend):
+    def load_track(self, uri, metadata=None):
+        if self.fail_next:
+            self.fail_next = False
+            self.report(PlaybackEvent.ERROR, error="no such file", uri=uri)
+            return False
+        return super().load_track(uri, metadata)
+
+
+class FailedStartWithoutUri(FakeBackend):
+    def start_failed(self):
+        self.report(PlaybackEvent.ERROR, error="no such file")
+
+
+class TrackStartBeforeError(FakeBackend):
+    def start_failed(self):
+        self.report(PlaybackEvent.TRACK_START, uri=self.uri)
+        self.report_track_end(uri=self.uri, error="no such file")
+
+
+class ResumeReportsTrackStart(FakeBackend):
+    def resume(self):
+        self.report(PlaybackEvent.TRACK_START, uri=self.uri)
+
+
+class SwitchEndsWithNewUri(FakeBackend):
+    def load_track(self, uri, metadata=None):
+        was_playing, self.uri = self.playing, uri
+        if was_playing:
+            self.report(PlaybackEvent.END_OF_MEDIA, uri=uri)
+        return True
+
+
+class LateEventWithCurrentUri(FakeBackend):
+    def on_player_end(self, uri):
+        self.report_track_end(uri=self.uri)
+
+
+def conformance_case(backend_cls, **capabilities):
+    attrs = dict(SUPPORTS_PAUSE=True, SUPPORTS_FAILED_START=True,
+                 SUPPORTS_LATE_EVENT=True, CHECK_FAILED_START_ORDER=True,
+                 CHECK_RESUME_NO_TRACK_START=True)
+    attrs.update(capabilities)
+
+    class Case(media_backend.MediaBackendConformanceHarness):
+        def make_backend(self):
+            return backend_cls()
+
+        def finish_track(self):
+            self.backend.on_eof()
+
+        def fail_track(self):
+            self.backend.on_decode_error()
+
+        def fail_next_start(self):
+            self.backend.fail_next = True
+
+        def late_event_from(self, uri):
+            self.backend.on_player_end(uri)
+
+        def wait_event(self, event, mark):
+            if isinstance(self.backend, SerializedStart):
+                self.backend.release()
+            return super().wait_event(event, mark)
+
+    for name, value in attrs.items():
+        setattr(Case, name, value)
+    Case.__name__ = Case.__qualname__ = f"{backend_cls.__name__}Case"
+    return Case
+
+
+def run_case(case):
+    suite = unittest.defaultTestLoader.loadTestsFromTestCase(case)
+    result = unittest.TextTestRunner(stream=io.StringIO(), verbosity=0).run(suite)
+    failed = {t.id().rsplit(".", 1)[-1] for t, _ in result.failures + result.errors}
+    skipped = {t.id().rsplit(".", 1)[-1]: reason for t, reason in result.skipped}
+    return result, failed, skipped
+
+
+ALL_TESTS = {
+    "test_end_of_media_carries_uri",
+    "test_error_carries_uri",
+    "test_stop_reports_only_stopped",
+    "test_stop_during_track_switch_reports_only_stopped",
+    "test_failed_start_error_carries_uri",
+    "test_failed_start_reports_no_track_start",
+    "test_pause_resume_order",
+    "test_pause_resume_reports_no_track_start",
+    "test_switch_end_events_name_first_track",
+    "test_late_event_carries_earlier_uri",
+}
+
+MUTATIONS = {
+    EndOfMediaWithoutUri: {"test_end_of_media_carries_uri"},
+    ErrorWithoutUri: {"test_error_carries_uri"},
+    StopReportsEndOfMedia: {"test_stop_reports_only_stopped",
+                            "test_stop_during_track_switch_reports_only_stopped"},
+    StartAfterSwitchStop: {"test_stop_during_track_switch_reports_only_stopped"},
+    StartAfterStopped: {"test_stop_during_track_switch_reports_only_stopped"},
+    FailedStartWithoutUri: {"test_failed_start_error_carries_uri"},
+    TrackStartBeforeError: {"test_failed_start_reports_no_track_start"},
+    ResumeReportsTrackStart: {"test_pause_resume_reports_no_track_start"},
+    SwitchEndsWithNewUri: {"test_switch_end_events_name_first_track"},
+    LateEventWithCurrentUri: {"test_late_event_carries_earlier_uri"},
+    ErrorNotString: {"test_error_carries_uri"},
+    ResumedBeforePaused: {"test_pause_resume_order"},
+    LoadFalseReportsError: {"test_failed_start_error_carries_uri"},
+}
+
+
+class TestMediaBackendConformance(unittest.TestCase):
+
+    def test_conforming_backends_pass_every_test(self):
+        for backend_cls in (FakeBackend, SerializedStart):
+            with self.subTest(backend_cls.__name__):
+                result, failed, skipped = run_case(conformance_case(backend_cls))
+                self.assertEqual(failed, set())
+                self.assertEqual(skipped, {})
+                self.assertEqual(result.testsRun, len(ALL_TESTS))
+
+    def test_serialized_start_reports_track_start_after_stop(self):
+        case = conformance_case(SerializedStart)
+        test = case("test_stop_during_track_switch_reports_only_stopped")
+        result = unittest.TextTestRunner(stream=io.StringIO()).run(test)
+        self.assertTrue(result.wasSuccessful())
+        names = [e.name for e, _ in test.recorder.events]
+        self.assertEqual(names, ["TRACK_START", "TRACK_START", "STOPPED"])
+
+    def test_pause_defaults_to_can_pause(self):
+        class NoPause(FakeBackend):
+            can_pause = False
+
+        for backend_cls, expect_skip in ((FakeBackend, False), (NoPause, True)):
+            with self.subTest(backend_cls.__name__):
+                _, failed, skipped = run_case(
+                    conformance_case(backend_cls, SUPPORTS_PAUSE=None))
+                self.assertEqual(failed, set())
+                self.assertEqual("test_pause_resume_order" in skipped, expect_skip)
+
+    def test_each_mutation_fails_only_its_rule(self):
+        for backend_cls, expected in MUTATIONS.items():
+            with self.subTest(backend_cls.__name__):
+                _, failed, skipped = run_case(conformance_case(backend_cls))
+                self.assertEqual(failed, expected)
+                self.assertEqual(skipped, {})
+
+    def test_undeclared_capabilities_skip_with_reason(self):
+        case = conformance_case(FakeBackend, SUPPORTS_PAUSE=False,
+                                SUPPORTS_FAILED_START=False,
+                                SUPPORTS_LATE_EVENT=False,
+                                CHECK_FAILED_START_ORDER=False,
+                                CHECK_RESUME_NO_TRACK_START=False)
+        _, failed, skipped = run_case(case)
+        self.assertEqual(failed, set())
+        self.assertEqual(skipped, {
+            "test_failed_start_error_carries_uri":
+                "FakeBackendCase does not declare SUPPORTS_FAILED_START",
+            "test_failed_start_reports_no_track_start":
+                "FakeBackendCase does not declare SUPPORTS_FAILED_START",
+            "test_pause_resume_order":
+                "FakeBackendCase does not declare SUPPORTS_PAUSE",
+            "test_pause_resume_reports_no_track_start":
+                "FakeBackendCase does not declare CHECK_RESUME_NO_TRACK_START",
+            "test_late_event_carries_earlier_uri":
+                "FakeBackendCase does not declare SUPPORTS_LATE_EVENT",
+        })
+
+    def test_missing_event_fails_with_recorded_events(self):
+        class Silent(FakeBackend):
+            def on_eof(self):
+                self.report(PlaybackEvent.PAUSED, uri=self.uri)
+
+        case = conformance_case(Silent)
+        case.event_timeout = 0.05
+        suite = unittest.TestSuite([case("test_end_of_media_carries_uri")])
+        result = unittest.TextTestRunner(stream=io.StringIO()).run(suite)
+        message = result.failures[0][1]
+        self.assertIn("no END_OF_MEDIA within 0.05s", message)
+        self.assertIn("TRACK_START {'uri': 'file:///ovoscope/track_a.wav'}, PAUSED", message)
+
+    def test_abstract_harness_skips(self):
+        self.assertFalse(media_backend.MediaBackendConformanceHarness.__test__)
+        self.assertTrue(conformance_case(FakeBackend).__test__)
+        _, failed, skipped = run_case(media_backend.MediaBackendConformanceHarness)
+        self.assertEqual(failed, set())
+        self.assertEqual(set(skipped), ALL_TESTS)
+
+    def test_docs_example_passes(self):
+        page = Path(__file__).parents[2] / "docs" / "media-backend-conformance.md"
+        code = re.search(r"```python\n(.*?)```", page.read_text(), re.S).group(1)
+        namespace = {"__name__": "docs_example"}
+        exec(code, namespace)
+        result, failed, skipped = run_case(namespace["TestToyBackend"])
+        self.assertEqual(failed, set())
+        self.assertEqual(result.testsRun, len(ALL_TESTS))
+        self.assertEqual(set(skipped), {"test_failed_start_error_carries_uri",
+                                        "test_failed_start_reports_no_track_start",
+                                        "test_pause_resume_reports_no_track_start"})

@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.13.0a3](https://github.com/OpenVoiceOS/ovoscope/tree/1.13.0a3) (2026-12-05)
+
+[Full Changelog](https://github.com/OpenVoiceOS/ovoscope/compare/1.13.0a2...1.13.0a3)
+
+**Merged pull requests:**
+
+- test: the keep-src rule is checked by its outcome, not by a spy on the call [\#197](https://github.com/OpenVoiceOS/ovoscope/pull/197) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
+
 ## [1.13.0a2](https://github.com/OpenVoiceOS/ovoscope/tree/1.13.0a2) (2026-12-05)
 
 [Full Changelog](https://github.com/OpenVoiceOS/ovoscope/compare/1.13.0a1...1.13.0a2)
@@ -369,10 +377,6 @@
 ## [1.6.6a1](https://github.com/OpenVoiceOS/ovoscope/tree/1.6.6a1) (2026-08-11)
 
 [Full Changelog](https://github.com/OpenVoiceOS/ovoscope/compare/1.6.5a1...1.6.6a1)
-
-**Merged pull requests:**
-
-- fix: drain pyee listeners before teardown to avoid reentrant-\_\_del\_\_ deadlock [\#132](https://github.com/OpenVoiceOS/ovoscope/pull/132) ([JarbasAl](https://github.com/JarbasAl))
 
 ## [1.6.5a1](https://github.com/OpenVoiceOS/ovoscope/tree/1.6.5a1) (2026-08-11)
 

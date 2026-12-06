@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.13.1a1](https://github.com/OpenVoiceOS/ovoscope/tree/1.13.1a1) (2026-12-06)
+
+[Full Changelog](https://github.com/OpenVoiceOS/ovoscope/compare/1.13.0a3...1.13.1a1)
+
+**Merged pull requests:**
+
+- fix: expect the dropped ERROR in the uriless-error mutation test [\#245](https://github.com/OpenVoiceOS/ovoscope/pull/245) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
+
 ## [1.13.0a3](https://github.com/OpenVoiceOS/ovoscope/tree/1.13.0a3) (2026-12-05)
 
 [Full Changelog](https://github.com/OpenVoiceOS/ovoscope/compare/1.13.0a2...1.13.0a3)
@@ -321,10 +329,6 @@
 ## [1.6.13a1](https://github.com/OpenVoiceOS/ovoscope/tree/1.6.13a1) (2026-08-31)
 
 [Full Changelog](https://github.com/OpenVoiceOS/ovoscope/compare/1.6.12a1...1.6.13a1)
-
-**Merged pull requests:**
-
-- fix: get\_minicroft leaks MiniCroft on BaseException during boot [\#134](https://github.com/OpenVoiceOS/ovoscope/pull/134) ([JarbasAl](https://github.com/JarbasAl))
 
 ## [1.6.12a1](https://github.com/OpenVoiceOS/ovoscope/tree/1.6.12a1) (2026-08-18)
 

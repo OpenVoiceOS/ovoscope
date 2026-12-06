@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.13.2a1](https://github.com/OpenVoiceOS/ovoscope/tree/1.13.2a1) (2026-12-06)
+
+[Full Changelog](https://github.com/OpenVoiceOS/ovoscope/compare/1.13.1a1...1.13.2a1)
+
+**Merged pull requests:**
+
+- fix: an ignored topic is ignored under both of its spellings [\#247](https://github.com/OpenVoiceOS/ovoscope/pull/247) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
+
 ## [1.13.1a1](https://github.com/OpenVoiceOS/ovoscope/tree/1.13.1a1) (2026-12-06)
 
 [Full Changelog](https://github.com/OpenVoiceOS/ovoscope/compare/1.13.0a3...1.13.1a1)
@@ -373,10 +381,6 @@
 ## [1.6.7a1](https://github.com/OpenVoiceOS/ovoscope/tree/1.6.7a1) (2026-08-13)
 
 [Full Changelog](https://github.com/OpenVoiceOS/ovoscope/compare/1.6.6a1...1.6.7a1)
-
-**Merged pull requests:**
-
-- fix: accept canonical spec topics in captured-stream assertions [\#136](https://github.com/OpenVoiceOS/ovoscope/pull/136) ([JarbasAl](https://github.com/JarbasAl))
 
 ## [1.6.6a1](https://github.com/OpenVoiceOS/ovoscope/tree/1.6.6a1) (2026-08-11)
 

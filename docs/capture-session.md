@@ -17,7 +17,7 @@ A `dataclass` that wraps a `MiniCroft` and manages message collection for one te
 | `async_responses` | `list[Message]` | `[]` | Async messages (arrive from external threads, unordered) |
 | `eof_msgs` | `list[str]` | `["ovos.utterance.handled"]` | Message types that signal end of interaction |
 | `terminal_signals` | `bool` | `True` | Also end capture on the pipeline's own terminal markers (see below) |
-| `ignore_messages` | `list[str]` | `DEFAULT_IGNORED` | Message types to discard |
+| `ignore_messages` | `list[str]` | `DEFAULT_IGNORED` | Message types to discard. A topic of the namespace migration is discarded under its legacy name and its spec name |
 | `async_messages` | `list[str]` | `[]` | Message types to route to `async_responses` instead |
 | `done` | `threading.Event` |: | Set when an EOF message is received |
 ### Methods

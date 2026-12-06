@@ -87,6 +87,22 @@ class TestCaptureSession(unittest.TestCase):
         self.assertNotIn("test.noise", types)
         self.assertIn("test.signal", types)
 
+    def test_capture_ignores_either_spelling_of_a_listed_topic(self):
+        """An ignored topic is ignored under its legacy and its spec name."""
+        for listed in ("mycroft.audio.play_sound", "ovos.audio.play_sound"):
+            for emitted in ("mycroft.audio.play_sound", "ovos.audio.play_sound"):
+                with self.subTest(listed=listed, emitted=emitted):
+                    self.mc = SimpleNamespace(bus=FakeBus(modernize=False, emit_legacy=False))
+                    self.addCleanup(self.mc.bus.close)
+                    cs = CaptureSession(self.mc, eof_msgs=["test.eof"],
+                                        ignore_messages=[listed])
+                    self._emit_after(0.05, Message(emitted, {"uri": "snd/error.mp3"}))
+                    self._emit_after(0.10, Message("test.kept"))
+                    self._emit_after(0.15, Message("test.eof"))
+                    cs.capture(Message("test.trigger"), timeout=3)
+                    self.assertEqual([m.msg_type for m in cs.finish()],
+                                     ["test.trigger", "test.kept", "test.eof"])
+
     def test_capture_eof_stops_collection(self):
         """Messages emitted after the EOF must not be captured."""
         cs = CaptureSession(self.mc,

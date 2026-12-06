@@ -271,6 +271,20 @@ ALL_TESTS = {
     "test_late_event_carries_earlier_uri",
 }
 
+def _plugin_manager_drops_uriless_error() -> bool:
+    """ovos-plugin-manager 3.1.1a1 and later drop an ERROR that has no uri
+    before the reporter sees it; earlier releases pass it on."""
+    seen = []
+    backend = FakeBackend()
+    backend.bind_event_reporter(lambda event, **data: seen.append(event))
+    backend.report(PlaybackEvent.ERROR, error="no such file")
+    return not seen
+
+
+# Without the ERROR, the order test of a failed start has nothing to wait for.
+URILESS_ERROR_FAILS = ({"test_failed_start_reports_no_track_start"}
+                       if _plugin_manager_drops_uriless_error() else set())
+
 MUTATIONS = {
     EndOfMediaWithoutUri: {"test_end_of_media_carries_uri"},
     ErrorWithoutUri: {"test_error_carries_uri"},
@@ -278,7 +292,7 @@ MUTATIONS = {
                             "test_stop_during_track_switch_reports_only_stopped"},
     StartAfterSwitchStop: {"test_stop_during_track_switch_reports_only_stopped"},
     StartAfterStopped: {"test_stop_during_track_switch_reports_only_stopped"},
-    FailedStartWithoutUri: {"test_failed_start_error_carries_uri"},
+    FailedStartWithoutUri: {"test_failed_start_error_carries_uri"} | URILESS_ERROR_FAILS,
     TrackStartBeforeError: {"test_failed_start_reports_no_track_start"},
     ResumeReportsTrackStart: {"test_pause_resume_reports_no_track_start"},
     SwitchEndsWithNewUri: {"test_switch_end_events_name_first_track"},

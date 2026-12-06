@@ -19,7 +19,7 @@ A `dataclass`. Configure once, call `.execute()` to run.
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `eof_msgs` | `list[str]` | `["ovos.utterance.handled"]` | Message types that end capture |
-| `ignore_messages` | `list[str]` | `["ovos.skills.settings_changed"]` | Message types to discard |
+| `ignore_messages` | `list[str]` | `["ovos.skills.settings_changed"]` | Message types to discard. A topic of the namespace migration is discarded under its legacy name and its spec name |
 | `ignore_gui` | `bool` | `True` | Discard GUI namespace messages |
 | `async_messages` | `list[str]` | `[]` | Message types arriving from external threads (collected separately, unordered) |
 ### Routing Tracking

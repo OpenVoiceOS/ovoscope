@@ -18,6 +18,7 @@
 | [media-testing.md](media-testing.md) | `OCPPlayerHarness`, `OCPCaptureSession`, `MockOCPBackend`: testing the `ovos-media` OCP player (and driving a real OCP backend) |
 | [media-provider-testing.md](media-provider-testing.md) | `MediaProviderHarness`: testing `opm.media.provider` catalog/search plugins |
 | [media-backend-conformance.md](media-backend-conformance.md) | `MediaBackendConformanceHarness`: conformance tests for the events that a MediaBackend v2 plugin reports |
+| [media-fakes.md](media-fakes.md) | `PlayerThread`, `FakePopen`, `FakeProcess`: fake players for the tests of a MediaBackend plugin |
 | [ocp.md](ocp.md) | `OCPTest`: testing legacy OCP search skills (`@ocp_search`) |
 | [phal.md](phal.md) | `MiniPHAL`, `PHALTest`: testing PHAL plugins without physical hardware |
 | [listener.md](listener.md) | `MiniListener`, `get_mini_listener`, `ListenerTest`, `MockVADEngine`, `MockHotWordEngine`, `VADTest`, `WakeWordTest`: testing audio transformer plugins, STT pipeline, VAD, and wake-word |

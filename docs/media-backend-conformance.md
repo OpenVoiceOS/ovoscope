@@ -174,8 +174,6 @@ Each test quotes the template clause that it checks in its docstring. The clause
 
 The template does not forward the first `TRACK_START` that follows a `stop()` of a play whose start it did not see. It calls `_stop()` again on a daemon thread named `MediaBackend-late-stop`, and the end of that play reports `STOPPED`. A play that reported `TRACK_START` before `stop()` has nothing pending, so a later `TRACK_START` is forwarded. The harness waits for each live `MediaBackend-late-stop` thread, up to `event_timeout` seconds, before a stop check reads the events. A plugin test does not wait for it.
 
-Because the template hides the late `TRACK_START` of an unconfirmed play, the harness has no mutation test for it.
-
 ### Not checked
 
 The harness does not check these rules:

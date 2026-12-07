@@ -258,7 +258,8 @@ class MediaBackendConformanceHarness(unittest.TestCase):
         self._assert_only_stopped(self.recorder.since(mark))
 
     def test_stop_during_track_switch_reports_only_stopped(self):
-        """report_track_end(): "stop() was called ...: reports STOPPED".
+        """stop(): the first TRACK_START after it is "not forwarded";
+        report_track_end(): "stop() was called ...: reports STOPPED".
 
         The end of the replaced track may report too, with its own uri."""
         self.start(self.uri_a)
@@ -266,7 +267,7 @@ class MediaBackendConformanceHarness(unittest.TestCase):
         self.backend.play()
         mark = self.recorder.mark()
         self._stop(mark)
-        self._settle_stop()
+        self.settle_stop()
         self._assert_stop_events(self.recorder.since(mark), self.uri_a)
 
     def test_stop_before_track_start_reports_only_stopped(self):
@@ -283,7 +284,7 @@ class MediaBackendConformanceHarness(unittest.TestCase):
         self.release_start()
         if stopped and self.REQUIRE_STOPPED:
             self.wait_event(PlaybackEvent.STOPPED, mark)
-        self._settle_stop()
+        self.settle_stop()
         self._assert_stop_events(self.recorder.since(mark), None)
         mark = self.recorder.mark()
         self.start(self.uri_b)
@@ -305,8 +306,9 @@ class MediaBackendConformanceHarness(unittest.TestCase):
         self.settle()
         self._assert_only_stopped(self.recorder.since(mark))
 
-    def _settle_stop(self) -> None:
-        """``settle()``, then wait for the helper threads that the template
+    def settle_stop(self) -> None:
+        """The wait after a ``stop()`` that can race a track start:
+        ``settle()``, then wait for the helper threads that the template
         started in this test to stop a late start, then ``settle()`` again.
         The player can confirm the start while the first ``settle()`` waits,
         so the helper can start there."""
@@ -350,16 +352,11 @@ class MediaBackendConformanceHarness(unittest.TestCase):
 
     def _assert_stop_events(self, events: List[RecordedEvent],
                             earlier_uri: Optional[str]) -> None:
-        """Events after a stop() that races a track start: STOPPED, a
-        TRACK_START that a STOPPED follows, and an end event that names
-        ``earlier_uri``."""
-        names = [e for e, _ in events]
-        for index, name in enumerate(names):
-            if name is PlaybackEvent.TRACK_START:
-                self.assertIn(PlaybackEvent.STOPPED, names[index:],
-                              f"after stop(): {self._describe(events)}")
+        """Events after a stop() that races a track start: STOPPED, and an
+        end event that names ``earlier_uri``. stop(): the TRACK_START of the
+        stopped play is "not forwarded"."""
         others = [e for e, d in events
-                  if e not in (PlaybackEvent.STOPPED, PlaybackEvent.TRACK_START)
+                  if e is not PlaybackEvent.STOPPED
                   and not (e in END_EVENTS and earlier_uri is not None
                            and d.get("uri") == earlier_uri)]
         self.assertEqual(others, [],

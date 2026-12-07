@@ -253,6 +253,18 @@ class LateConfirmEndsAsError(LateConfirmOnPlayerThread):
     late_end = PlaybackEvent.ERROR
 
 
+class LateStartIsForwarded(LateConfirmOnPlayerThread):
+    """A template that forwards the late TRACK_START and stops it again."""
+
+    def bind_event_reporter(self, reporter):
+        super().bind_event_reporter(reporter)
+        self.reporter = reporter
+
+    def _confirm(self):
+        self.reporter(PlaybackEvent.TRACK_START, uri=self.uri)
+        super()._confirm()
+
+
 def drain_and_open_gate(self):
     self.backend.player.drain()
     self.backend.gate.set()
@@ -879,6 +891,19 @@ class TestMediaBackendConformance(unittest.TestCase):
                                          settle=drain_and_open_gate), [check])
                     self.assertEqual(failed, expected)
                     self.assertEqual(skipped, {})
+
+    def test_stop_checks_fail_when_the_late_start_is_forwarded(self):
+        for check in (SWITCH_STOP, BEFORE_START):
+            with self.subTest(check):
+                case = conformance_case(LateStartIsForwarded,
+                                        settle=drain_and_open_gate)
+                test = case(check)
+                result = unittest.TextTestRunner(stream=io.StringIO()).run(test)
+                self.assertEqual(len(result.failures), 1)
+                self.assertIn("after stop(): ", result.failures[0][1])
+                names = [e.name for e, _ in test.recorder.events]
+                late = len(names) - 1 - names[::-1].index("TRACK_START")
+                self.assertIn("STOPPED", names[late:])
 
     def test_stop_check_fails_when_the_late_stop_does_not_end(self):
         for check in (SWITCH_STOP, BEFORE_START):

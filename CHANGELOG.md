@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.14.0a1](https://github.com/OpenVoiceOS/ovoscope/tree/1.14.0a1) (2026-12-07)
+
+[Full Changelog](https://github.com/OpenVoiceOS/ovoscope/compare/1.13.3a1...1.14.0a1)
+
+**Merged pull requests:**
+
+- feat\(media\): conformance harness checks for stop, pause, replay and a failed start [\#249](https://github.com/OpenVoiceOS/ovoscope/pull/249) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
+
 ## [1.13.3a1](https://github.com/OpenVoiceOS/ovoscope/tree/1.13.3a1) (2026-12-07)
 
 [Full Changelog](https://github.com/OpenVoiceOS/ovoscope/compare/1.13.2a1...1.13.3a1)
@@ -373,10 +381,6 @@
 ## [1.6.9a1](https://github.com/OpenVoiceOS/ovoscope/tree/1.6.9a1) (2026-08-15)
 
 [Full Changelog](https://github.com/OpenVoiceOS/ovoscope/compare/1.6.8a1...1.6.9a1)
-
-**Merged pull requests:**
-
-- fix: assert canonical suffixless intent ids in intent\_cases [\#140](https://github.com/OpenVoiceOS/ovoscope/pull/140) ([JarbasAl](https://github.com/JarbasAl))
 
 ## [1.6.8a1](https://github.com/OpenVoiceOS/ovoscope/tree/1.6.8a1) (2026-08-13)
 

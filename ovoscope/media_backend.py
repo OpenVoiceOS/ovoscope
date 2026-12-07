@@ -9,37 +9,56 @@ from __future__ import annotations
 
 import threading
 import unittest
-from typing import Any, ClassVar, Dict, List, Optional, Tuple
+from typing import Any, Callable, ClassVar, Dict, List, Optional, Tuple
 
 from ovos_plugin_manager.templates.media import PlaybackEvent
 
 RecordedEvent = Tuple[PlaybackEvent, Dict[str, Any]]
+END_EVENTS = (PlaybackEvent.END_OF_MEDIA, PlaybackEvent.ERROR)
+
+
+class Mark(int):
+    """Index of the next event of a recorder. ``raw`` is the index of the
+    next report in the raw recorder that goes with it."""
+
+    raw: int = 0
 
 
 class EventRecorder:
-    """Reporter for ``bind_event_reporter`` that keeps every call in order."""
+    """Reporter for ``bind_event_reporter`` that keeps every call in order.
 
-    def __init__(self):
+    Recorders that share a ``cond`` wake each other's waiters. A recorder
+    with a ``raw`` recorder puts that recorder's position in its marks.
+    """
+
+    def __init__(self, cond: Optional[threading.Condition] = None,
+                 raw: Optional["EventRecorder"] = None):
         self.events: List[RecordedEvent] = []
-        self._cond = threading.Condition()
+        self._cond = cond or threading.Condition()
+        self._raw = raw
 
     def __call__(self, event: PlaybackEvent, **data) -> None:
         with self._cond:
             self.events.append((event, data))
             self._cond.notify_all()
 
-    def mark(self) -> int:
+    def mark(self) -> Mark:
         """Index of the next event, to read the events of one step."""
         with self._cond:
-            return len(self.events)
+            mark = Mark(len(self.events))
+            if self._raw is not None:
+                mark.raw = self._raw.mark()
+            return mark
 
     def since(self, mark: int) -> List[RecordedEvent]:
         with self._cond:
             return list(self.events[mark:])
 
-    def wait_for(self, event: PlaybackEvent, mark: int,
-                 timeout: float) -> Optional[RecordedEvent]:
-        """First ``event`` at or after ``mark``, or None after ``timeout``."""
+    def wait_for(self, event: PlaybackEvent, mark: int, timeout: float,
+                 abort: Optional[Callable[[], bool]] = None
+                 ) -> Optional[RecordedEvent]:
+        """First ``event`` at or after ``mark``, or None after ``timeout``
+        or as soon as ``abort()`` is true."""
         def find():
             for recorded in self.events[mark:]:
                 if recorded[0] is event:
@@ -47,33 +66,39 @@ class EventRecorder:
             return None
 
         with self._cond:
-            self._cond.wait_for(lambda: find() is not None, timeout)
+            self._cond.wait_for(
+                lambda: find() is not None or (abort is not None and abort()),
+                timeout)
             return find()
 
 
 class MediaBackendConformanceHarness(unittest.TestCase):
     """Base class for the MediaBackend v2 event contract.
 
-    Subclass it and implement the driver:
+    A subclass that defines ``make_backend`` is collected by pytest. A base
+    class without it is not.
 
-    - ``make_backend()``: a backend built on the plugin's fake player.
-    - ``finish_track()``: the fake player ends the current track naturally.
-    - ``fail_track()``: the fake player fails during the current track.
+    Driver, required: ``make_backend()`` (a backend on the plugin's fake
+    player), ``finish_track()`` (the fake player ends the current track) and
+    ``fail_track()`` (the fake player fails during the current track).
 
-    Optional capabilities, each with a class attribute and a driver method:
+    Driver, optional hooks: ``fail_next_start()``,
+    ``late_event_from(uri)``, ``hold_next_start()`` with
+    ``release_start()``, ``wait_ready()`` (called by ``start()`` after
+    ``TRACK_START``) and ``settle()`` (blocks until the fake player has no
+    work left).
 
-    - ``SUPPORTS_PAUSE``: ``pause()`` and ``resume()`` work. ``None`` reads
-      the backend's ``can_pause``.
-    - ``SUPPORTS_FAILED_START`` with ``fail_next_start()``: the next
-      ``load_track`` or ``play`` fails.
-    - ``SUPPORTS_LATE_EVENT`` with ``late_event_from(uri)``: the fake player
-      sends an end event for the earlier track ``uri``.
-    - ``CHECK_FAILED_START_ORDER`` and ``CHECK_RESUME_NO_TRACK_START``: opt
-      in to rules that the template does not state.
+    Class flags: ``SUPPORTS_PAUSE`` (``None`` reads ``can_pause``),
+    ``SUPPORTS_FAILED_START``, ``SUPPORTS_LATE_EVENT``,
+    ``SUPPORTS_TRACK_ERROR``, ``LATE_EVENT_IS_REPORTED``, ``REQUIRE_STOPPED``,
+    ``REQUIRE_PAUSED`` and the opt-in checks ``CHECK_FAILED_START_ORDER``,
+    ``CHECK_RESUME_NO_TRACK_START``, ``CHECK_STOP_WHILE_PAUSED``,
+    ``CHECK_FAILED_START_WHILE_PLAYING``, ``CHECK_REPLAY`` and
+    ``CHECK_STOP_BEFORE_START``. ``docs/media-backend-conformance.md`` has
+    the detail.
 
-    ``settle()`` blocks until the fake player has no work left. Override it
-    when the backend reports from a thread. The harness itself does not
-    sleep: it waits for an expected event up to ``event_timeout`` seconds.
+    The harness does not sleep: it waits for an expected event up to
+    ``event_timeout`` seconds.
     """
 
     __test__ = False
@@ -81,15 +106,23 @@ class MediaBackendConformanceHarness(unittest.TestCase):
     SUPPORTS_PAUSE: ClassVar[Optional[bool]] = None
     SUPPORTS_FAILED_START: ClassVar[bool] = False
     SUPPORTS_LATE_EVENT: ClassVar[bool] = False
+    SUPPORTS_TRACK_ERROR: ClassVar[bool] = True
+    LATE_EVENT_IS_REPORTED: ClassVar[bool] = False
+    REQUIRE_STOPPED: ClassVar[bool] = False
+    REQUIRE_PAUSED: ClassVar[bool] = False
     CHECK_FAILED_START_ORDER: ClassVar[bool] = False
     CHECK_RESUME_NO_TRACK_START: ClassVar[bool] = False
+    CHECK_STOP_WHILE_PAUSED: ClassVar[bool] = False
+    CHECK_FAILED_START_WHILE_PLAYING: ClassVar[bool] = False
+    CHECK_REPLAY: ClassVar[bool] = False
+    CHECK_STOP_BEFORE_START: ClassVar[bool] = False
     event_timeout: ClassVar[float] = 5.0
     uri_a: ClassVar[str] = "file:///ovoscope/track_a.wav"
     uri_b: ClassVar[str] = "file:///ovoscope/track_b.wav"
 
     def __init_subclass__(cls, **kwargs):
         super().__init_subclass__(**kwargs)
-        cls.__test__ = True
+        cls.__test__ = cls.make_backend is not MediaBackendConformanceHarness.make_backend
 
     # driver -------------------------------------------------------------
 
@@ -108,6 +141,17 @@ class MediaBackendConformanceHarness(unittest.TestCase):
     def late_event_from(self, uri: str) -> None:
         raise NotImplementedError
 
+    def hold_next_start(self) -> None:
+        """The fake player does not start the next track until
+        ``release_start()``."""
+
+    def release_start(self) -> None:
+        """The fake player starts the track that ``hold_next_start()`` held."""
+
+    def wait_ready(self) -> None:
+        """Block until the fake player is ready for the verbs of a started
+        track."""
+
     def settle(self) -> None:
         """Block until the backend has reported everything it will report."""
 
@@ -116,10 +160,19 @@ class MediaBackendConformanceHarness(unittest.TestCase):
     def setUp(self) -> None:
         if type(self) is MediaBackendConformanceHarness:
             self.skipTest("abstract harness: subclass it with a driver")
-        self.recorder = EventRecorder()
+        cond = threading.Condition()
+        self.raw = EventRecorder(cond)
+        self.recorder = EventRecorder(cond, self.raw)
         self.backend = self.make_backend()
         self.backend.bind_event_reporter(self.recorder)
         self.addCleanup(self.backend.shutdown)
+        template_report = self.backend.report
+
+        def report(event: PlaybackEvent, **data) -> None:
+            self.raw(event, **data)
+            template_report(event, **data)
+
+        self.backend.report = report
 
     def _require(self, capability: str) -> None:
         value = getattr(self, capability)
@@ -131,10 +184,25 @@ class MediaBackendConformanceHarness(unittest.TestCase):
     def _describe(self, events: List[RecordedEvent]) -> str:
         return "[" + ", ".join(f"{e.name} {d}" for e, d in events) + "]"
 
+    def _reported_without_uri(self, event: PlaybackEvent, mark: int) -> bool:
+        """The backend reported ``event`` with no uri, and the template
+        dropped it."""
+        if event not in END_EVENTS:
+            return False
+        raw_mark = mark.raw if isinstance(mark, Mark) else 0
+        return any(e is event and not d.get("uri")
+                   for e, d in self.raw.since(raw_mark))
+
     def wait_event(self, event: PlaybackEvent, mark: int) -> Dict[str, Any]:
-        """Data of the first ``event`` after ``mark``; fail on timeout."""
-        found = self.recorder.wait_for(event, mark, self.event_timeout)
+        """Data of the first ``event`` after ``mark``; fail on timeout, or at
+        once when the backend reported it with no uri."""
+        found = self.recorder.wait_for(
+            event, mark, self.event_timeout,
+            abort=lambda: self._reported_without_uri(event, mark))
         if found is None:
+            if self._reported_without_uri(event, mark):
+                self.fail(f"{type(self.backend).__name__} reported "
+                          f"{event.name} without a uri; the template dropped it")
             self.fail(f"no {event.name} within {self.event_timeout}s; "
                       f"recorded: {self._describe(self.recorder.since(0))}")
         return found[1]
@@ -146,12 +214,17 @@ class MediaBackendConformanceHarness(unittest.TestCase):
                         f"load_track({uri!r}) did not return True")
         self.backend.play()
         self.wait_event(PlaybackEvent.TRACK_START, mark)
+        self.wait_ready()
         return mark
+
+    def _await_stopped(self, mark: int) -> None:
+        if self.REQUIRE_STOPPED:
+            self.wait_event(PlaybackEvent.STOPPED, mark)
 
     # contract -----------------------------------------------------------
 
     def test_end_of_media_carries_uri(self):
-        """report(): "Plugins SHOULD attach the uri ... END_OF_MEDIA"."""
+        """report(): "Plugins MUST attach the uri ... END_OF_MEDIA"."""
         self.start(self.uri_a)
         mark = self.recorder.mark()
         self.finish_track()
@@ -160,7 +233,8 @@ class MediaBackendConformanceHarness(unittest.TestCase):
                          f"recorded: {self._describe(self.recorder.since(0))}")
 
     def test_error_carries_uri(self):
-        """report(): "Plugins SHOULD attach the uri ... ERROR"."""
+        """report(): "Plugins MUST attach the uri ... ERROR"."""
+        self._require("SUPPORTS_TRACK_ERROR")
         self.start(self.uri_a)
         mark = self.recorder.mark()
         self.fail_track()
@@ -175,36 +249,81 @@ class MediaBackendConformanceHarness(unittest.TestCase):
         self.start(self.uri_a)
         mark = self.recorder.mark()
         self.backend.stop()
+        self._await_stopped(mark)
         self.settle()
         self._assert_only_stopped(self.recorder.since(mark))
 
     def test_stop_during_track_switch_reports_only_stopped(self):
-        """report_track_end(): "stop() was called ...: reports STOPPED"."""
+        """report_track_end(): "stop() was called ...: reports STOPPED".
+
+        The end of the replaced track may report too, with its own uri."""
         self.start(self.uri_a)
         self.assertTrue(self.backend.load_track(self.uri_b))
         self.backend.play()
         mark = self.recorder.mark()
         self.backend.stop()
         self.settle()
-        events = self.recorder.since(mark)
-        rest = list(events)
-        names = [e for e, _ in rest]
-        # The start of the second track may still report: allowed when a
-        # STOPPED follows it.
-        while PlaybackEvent.TRACK_START in names:
-            index = names.index(PlaybackEvent.TRACK_START)
-            self.assertIn(PlaybackEvent.STOPPED, names[index:],
-                          f"after stop(): {self._describe(events)}")
-            del names[index], rest[index]
-        self._assert_only_stopped(rest)
+        self._assert_stop_events(self.recorder.since(mark), self.uri_a)
+
+    def test_stop_before_track_start_reports_only_stopped(self):
+        """Opt-in: a stop() before the TRACK_START does not leak into the
+        next track. report_track_end(): "stop() was called ...: reports
+        STOPPED"."""
+        self._require("CHECK_STOP_BEFORE_START")
+        self.hold_next_start()
+        self.assertTrue(self.backend.load_track(self.uri_a))
+        self.backend.play()
+        mark = self.recorder.mark()
+        self.backend.stop()
+        self.release_start()
+        self._await_stopped(mark)
+        self.settle()
+        self._assert_stop_events(self.recorder.since(mark), None)
+        mark = self.recorder.mark()
+        self.start(self.uri_b)
+        self.finish_track()
+        data = self.wait_event(PlaybackEvent.END_OF_MEDIA, mark)
+        self.assertEqual(data.get("uri"), self.uri_b,
+                         f"recorded: {self._describe(self.recorder.since(0))}")
+
+    def test_stop_while_paused_reports_only_stopped(self):
+        """Opt-in: report_track_end(): "stop() was called ...: reports
+        STOPPED"."""
+        self._require("SUPPORTS_PAUSE")
+        self._require("CHECK_STOP_WHILE_PAUSED")
+        self.start(self.uri_a)
+        self.backend.pause()
+        self.settle()
+        mark = self.recorder.mark()
+        self.assertTrue(self.backend.stop(), "stop() while paused: not True")
+        self._await_stopped(mark)
+        self.settle()
+        self._assert_only_stopped(self.recorder.since(mark))
 
     def _assert_only_stopped(self, events: List[RecordedEvent]) -> None:
         others = [e for e, _ in events if e is not PlaybackEvent.STOPPED]
         self.assertEqual(others, [],
                          f"after stop(): {self._describe(events)}")
 
+    def _assert_stop_events(self, events: List[RecordedEvent],
+                            earlier_uri: Optional[str]) -> None:
+        """Events after a stop() that races a track start: STOPPED, a
+        TRACK_START that a STOPPED follows, and an end event that names
+        ``earlier_uri``."""
+        names = [e for e, _ in events]
+        for index, name in enumerate(names):
+            if name is PlaybackEvent.TRACK_START:
+                self.assertIn(PlaybackEvent.STOPPED, names[index:],
+                              f"after stop(): {self._describe(events)}")
+        others = [e for e, d in events
+                  if e not in (PlaybackEvent.STOPPED, PlaybackEvent.TRACK_START)
+                  and not (e in END_EVENTS and earlier_uri is not None
+                           and d.get("uri") == earlier_uri)]
+        self.assertEqual(others, [],
+                         f"after stop(): {self._describe(events)}")
+
     def test_failed_start_error_carries_uri(self):
-        """report(): "Plugins SHOULD attach the uri ... ERROR"."""
+        """report(): "Plugins MUST attach the uri ... ERROR"."""
         self._require("SUPPORTS_FAILED_START")
         events, loaded = self._failed_start()
         if not loaded:
@@ -235,10 +354,46 @@ class MediaBackendConformanceHarness(unittest.TestCase):
         self.settle()
         return self.recorder.since(mark), True
 
+    def test_failed_start_while_playing_names_new_track(self):
+        """report(): "Plugins MUST attach the uri of the track the event
+        belongs to"; the failed start belongs to the new track."""
+        self._require("SUPPORTS_FAILED_START")
+        self._require("CHECK_FAILED_START_WHILE_PLAYING")
+        self.start(self.uri_a)
+        mark = self.recorder.mark()
+        self.fail_next_start()
+        if not self.backend.load_track(self.uri_b):
+            self.settle()
+            events = self.recorder.since(mark)
+            self.assertEqual([e for e, d in events if d.get("uri") == self.uri_b],
+                             [], f"load_track: 'Reports nothing': "
+                                 f"{self._describe(events)}")
+            return
+        self.backend.play()
+        self.wait_event(PlaybackEvent.ERROR, mark)
+        self.settle()
+        events = self.recorder.since(mark)
+        text = f"failed start while playing: {self._describe(events)}"
+        error_uris = [d.get("uri") for e, d in events
+                      if e is PlaybackEvent.ERROR]
+        self.assertTrue(set(error_uris) <= {self.uri_a, self.uri_b}, text)
+        self.assertIn(self.uri_b, error_uris, text)
+        self.assertEqual([d.get("uri") for e, d in events
+                          if e is PlaybackEvent.END_OF_MEDIA
+                          and d.get("uri") != self.uri_a], [], text)
+        self.assertEqual([e for e, d in events
+                          if e is PlaybackEvent.TRACK_START
+                          and d.get("uri") == self.uri_b], [], text)
+
     def test_pause_resume_order(self):
         """PlaybackEvent: PAUSED and RESUMED are "observation-only and optional"."""
         names = [e for e, _ in self._pause_resume()]
-        if PlaybackEvent.PAUSED in names and PlaybackEvent.RESUMED in names:
+        paused = PlaybackEvent.PAUSED in names
+        resumed = PlaybackEvent.RESUMED in names
+        if self.REQUIRE_PAUSED:
+            self.assertTrue(paused and resumed,
+                            f"pause/resume: {self._describe(self.recorder.since(0))}")
+        if paused and resumed:
             self.assertLess(names.index(PlaybackEvent.PAUSED),
                             names.index(PlaybackEvent.RESUMED),
                             self._describe(self.recorder.since(0)))
@@ -261,15 +416,14 @@ class MediaBackendConformanceHarness(unittest.TestCase):
         return self.recorder.since(mark)
 
     def test_switch_end_events_name_first_track(self):
-        """report(): the uri lets the daemon "drop a stale event"."""
+        """report(): the uri lets the daemon "detect and drop a stale event"."""
         self.start(self.uri_a)
         mark = self.recorder.mark()
         self.start(self.uri_b)
         self.settle()
         events = self.recorder.since(mark)
         wrong = [(e, d) for e, d in events
-                 if e in (PlaybackEvent.END_OF_MEDIA, PlaybackEvent.ERROR)
-                 and d.get("uri") != self.uri_a]
+                 if e in END_EVENTS and d.get("uri") != self.uri_a]
         self.assertEqual(wrong, [], f"track switch: {self._describe(events)}")
 
     def test_late_event_carries_earlier_uri(self):
@@ -281,7 +435,26 @@ class MediaBackendConformanceHarness(unittest.TestCase):
         self.late_event_from(self.uri_a)
         self.settle()
         events = self.recorder.since(mark)
-        ends = [d for e, d in events
-                if e in (PlaybackEvent.END_OF_MEDIA, PlaybackEvent.ERROR)]
+        ends = [d for e, d in events if e in END_EVENTS]
+        if self.LATE_EVENT_IS_REPORTED:
+            self.assertTrue(ends, f"no late event: {self._describe(events)}")
         self.assertTrue(all(d.get("uri") == self.uri_a for d in ends),
                         f"late event: {self._describe(events)}")
+
+    def test_replay_reports_each_end(self):
+        """Opt-in: the template does not state a rule for a replay."""
+        self._require("CHECK_REPLAY")
+        for _ in range(2):
+            self.start(self.uri_a)
+            mark = self.recorder.mark()
+            self.finish_track()
+            data = self.wait_event(PlaybackEvent.END_OF_MEDIA, mark)
+            self.assertEqual(data.get("uri"), self.uri_a)
+        self.settle()
+        names = [e for e, _ in self.recorder.since(0)]
+        counts = {e: names.count(e) for e in PlaybackEvent}
+        self.assertEqual(
+            (counts[PlaybackEvent.TRACK_START],
+             counts[PlaybackEvent.END_OF_MEDIA],
+             counts[PlaybackEvent.ERROR], counts[PlaybackEvent.STOPPED]),
+            (2, 2, 0, 0), f"replay: {self._describe(self.recorder.since(0))}")

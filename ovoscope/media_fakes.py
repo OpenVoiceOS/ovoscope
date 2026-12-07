@@ -271,6 +271,7 @@ class FakePopen:
         self._cond = threading.Condition()
         self._armed = False
         self._released = False
+        self._ended = False
         # thread -> the running process that it waits for, or polled
         self._waits: Dict[threading.Thread, FakeProcess] = {}
         # thread -> where a hold keeps it
@@ -294,6 +295,8 @@ class FakePopen:
                 raise error
             process = FakeProcess(cmd, kwargs, self)
             self.processes.append(process)
+            if self._ended:
+                process.exit(0)
             return process
 
     def _hold_start(self, thread: threading.Thread) -> None:
@@ -363,9 +366,10 @@ class FakePopen:
 
     def end_all(self) -> None:
         """Release the start hold and each watcher, end each process, join
-        every thread."""
+        every thread. A process that is made later exits at once."""
         self.release_start()
         with self._cond:
+            self._ended = True
             self._cond.wait_for(lambda: AT_START not in self._held.values(),
                                 TIMEOUT)
         for process in self.processes:

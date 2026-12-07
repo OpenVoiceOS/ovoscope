@@ -45,7 +45,7 @@ A `FakeProcess` runs until a test or the plugin ends it. It exits on its own thr
 | `thread(*args, **kwargs)` | Stand-in for `threading.Thread`. It records the thread and makes it a daemon thread. |
 | `patch(module)` | Gives `module` copies of `subprocess` and `threading`. The copy of `subprocess` has this object as `Popen`. The copy of `threading` has `thread` as `Thread`. Each other name stays, for example `subprocess.DEVNULL` and `threading.Event`. The module must call `subprocess.Popen` and `threading.Thread` through these names (`import subprocess`, `import threading`). For a module that has `from threading import Thread`, use `mock.patch.object(module, "Thread", popen.thread)`, and likewise for `Popen`. A test covers both forms. Returns the started patcher. The caller stops it. |
 | `settle()` | Waits until each recorded thread, other than the caller, has ended or waits for a running process. A thread waits for a running process when it is in `wait()` of that process, or when its last call was a `poll()` that returned `None`. A held thread is not quiet. Raises `AssertionError` after `TIMEOUT`. The message names each thread that still runs and where it is held. |
-| `end_all()` | Releases the start hold and each held watcher, calls `exit(0)` on each process, and joins each recorded thread and each process worker. Raises `AssertionError` when a thread still runs after `TIMEOUT`. |
+| `end_all()` | Releases the start hold and each held watcher, calls `exit(0)` on each process, and joins each recorded thread and each process worker. A process that a thread makes after `end_all()` exits at once with code 0. Raises `AssertionError` when a thread still runs after `TIMEOUT`. |
 
 | `FakeProcess` name | Description |
 |---|---|

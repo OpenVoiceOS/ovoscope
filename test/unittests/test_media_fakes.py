@@ -256,6 +256,11 @@ class FakeProcessTest(unittest.TestCase):
         thread.start()
         return thread
 
+    def test_process_made_after_end_all_exits_at_once(self):
+        self.popen.end_all()
+        late = self.popen(["late"])
+        self.assertEqual((late.wait(), late.running), (0, False))
+
     def test_start_hold_keeps_the_process_until_release(self):
         self.popen.hold_next_start()
         results = []

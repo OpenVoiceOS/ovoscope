@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.16.0a1](https://github.com/OpenVoiceOS/ovoscope/tree/1.16.0a1) (2026-12-07)
+
+[Full Changelog](https://github.com/OpenVoiceOS/ovoscope/compare/1.15.0a1...1.16.0a1)
+
+**Merged pull requests:**
+
+- feat\(generate\): ovoscope generate, golden rows drafted from a skill's .intent files [\#256](https://github.com/OpenVoiceOS/ovoscope/pull/256) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
+
 ## [1.15.0a1](https://github.com/OpenVoiceOS/ovoscope/tree/1.15.0a1) (2026-12-07)
 
 [Full Changelog](https://github.com/OpenVoiceOS/ovoscope/compare/1.14.0a1...1.15.0a1)
@@ -373,10 +381,6 @@
 ## [1.6.11a1](https://github.com/OpenVoiceOS/ovoscope/tree/1.6.11a1) (2026-08-16)
 
 [Full Changelog](https://github.com/OpenVoiceOS/ovoscope/compare/1.6.10a1...1.6.11a1)
-
-**Merged pull requests:**
-
-- fix: make OCPPlayerHarness tolerate ovos-media dropping GUI and per-namespace bus surfaces [\#144](https://github.com/OpenVoiceOS/ovoscope/pull/144) ([JarbasAl](https://github.com/JarbasAl))
 
 ## [1.6.10a1](https://github.com/OpenVoiceOS/ovoscope/tree/1.6.10a1) (2026-08-16)
 

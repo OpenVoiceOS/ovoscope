@@ -17,7 +17,7 @@ import pytest
 try:
     from ovos_plugin_manager.templates.media import AudioPlayerBackend, PlaybackEvent
 except ImportError:
-    pytest.skip("ovoscope.media_backend needs ovos-plugin-manager>=3.2.4a1",
+    pytest.skip("ovoscope.media_backend needs ovos-plugin-manager>=3.2.4a2",
                 allow_module_level=True)
 
 from ovoscope import media_fakes

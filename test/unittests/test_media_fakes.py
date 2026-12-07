@@ -119,6 +119,28 @@ class PlayerThreadTest(unittest.TestCase):
         self.assertEqual(ran, ["job"])
         self.assertNotIn("test-player", [t.name for t in threading.enumerate()])
 
+    def test_release_then_hold_runs_one_job_and_holds_the_next(self):
+        ran = []
+        self.player.hold()
+        self.player.post(lambda: ran.append(1))
+        self.player.post(lambda: ran.append(2))
+        self.assertTrue(self.player.at_hold.wait(BOUND))
+        self.player.release()
+        self.player.hold()
+        self.assertTrue(self.player.at_hold.wait(BOUND))
+        self.assertEqual(ran, [1])
+        self.player.drain()
+        self.assertEqual(ran, [1, 2])
+
+    def test_close_by_a_job_is_an_error_and_the_queue_goes_on(self):
+        ran = []
+        self.player.post(self.player.close)
+        self.player.post(lambda: ran.append("next"))
+        self.player.drain()
+        self.assertEqual(ran, ["next"])
+        self.assertEqual([type(e) for e in self.player.errors], [AssertionError])
+        self.assertIn("would join itself", str(self.player.errors[0]))
+
     def test_second_close_does_nothing(self):
         self.player.close()
         self.player.close()
@@ -271,6 +293,101 @@ class FakeProcessTest(unittest.TestCase):
         thread.join(BOUND)
         self.assertEqual(len(self.popen.processes), 1)
         self.assertEqual(results, self.popen.processes)
+
+    def test_second_hold_after_a_release_holds_the_next_call_only(self):
+        made = []
+        self.popen.hold_next_start()
+        first = self.popen.thread(
+            target=lambda: made.append(self.popen(["first"]).cmd))
+        first.start()
+        self.assertTrue(self.popen.at_start_hold.wait(BOUND))
+        self.popen.release_start()
+        self.popen.hold_next_start()
+        first.join(BOUND)
+        self.assertEqual((made, first.is_alive()), ([["first"]], False))
+        second = self.popen.thread(
+            target=lambda: made.append(self.popen(["second"]).cmd))
+        second.start()
+        self.assertTrue(self.popen.at_start_hold.wait(BOUND))
+        self.assertEqual(made, [["first"]])
+        self.popen.release_start()
+        second.join(BOUND)
+        self.assertEqual(made, [["first"], ["second"]])
+
+    def test_thread_is_a_daemon_also_when_the_plugin_says_no(self):
+        thread = self.popen.thread(target=lambda: None, daemon=False)
+        self.assertTrue(thread.daemon)
+
+    def test_settle_waits_for_a_thread_that_polled_a_process_told_to_exit(self):
+        process = self.popen(["player"])
+        polled, again = [], threading.Event()
+
+        def target():
+            polled.append(process.poll())
+            again.wait(BOUND)
+            polled.append(process.poll())
+
+        self.popen.thread(target=target).start()
+        self.popen.settle()
+        process.exit(0)
+        with mock.patch.object(media_fakes, "TIMEOUT", 0.2):
+            with self.assertRaises(AssertionError):
+                self.popen.settle()
+        again.set()
+        self.popen.settle()
+        self.assertEqual(polled, [None, 0])
+
+    def test_settle_waits_for_a_thread_that_left_wait_by_timeout(self):
+        process = self.popen(["player"])
+        left, gate = threading.Event(), threading.Event()
+
+        def target():
+            try:
+                process.wait(timeout=0.01)
+            except subprocess.TimeoutExpired:
+                left.set()
+                gate.wait(BOUND)
+
+        self.popen.thread(target=target).start()
+        self.assertTrue(left.wait(BOUND))
+        with mock.patch.object(media_fakes, "TIMEOUT", 0.2):
+            with self.assertRaises(AssertionError):
+                self.popen.settle()
+        gate.set()
+        self.popen.settle()
+
+    def test_thread_that_polled_then_is_held_at_the_start_is_not_quiet(self):
+        running = self.popen(["a"])
+        self.popen.hold_next_start()
+
+        def target():
+            running.poll()
+            self.popen(["b"])
+
+        thread = self.popen.thread(target=target)
+        thread.start()
+        self.assertTrue(self.popen.at_start_hold.wait(BOUND))
+        with mock.patch.object(media_fakes, "TIMEOUT", 0.2):
+            with self.assertRaises(AssertionError) as raised:
+                self.popen.settle()
+        self.assertIn(f"{thread.name} (held at the start)", str(raised.exception))
+
+    def test_settle_is_woken_by_the_end_of_a_thread(self):
+        """A lost wake-up costs TIMEOUT and fails nothing else, so this test
+        reads the time."""
+        gate = threading.Event()
+        self.popen.thread(target=lambda: gate.wait(BOUND)).start()
+
+        def open_gate():
+            with self.popen._cond:
+                gate.set()
+
+        opener = threading.Thread(target=open_gate, daemon=True)
+        start = time.monotonic()
+        with self.popen._cond:
+            opener.start()
+            self.popen.settle()
+        self.assertLess(time.monotonic() - start, BOUND / 2)
 
     def test_call_after_a_held_one_is_not_held(self):
         self.popen.hold_next_start()

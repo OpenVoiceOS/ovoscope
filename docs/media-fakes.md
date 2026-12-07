@@ -5,7 +5,7 @@
 A real player answers on its own thread, ends a track when it chooses, and does not wait for the test. The fakes do the same. They have these properties:
 
 - A fake answers on a thread that is not the caller's thread.
-- No result depends on a timed wait. Each wait is an `Event` or a `Condition` with the bound `TIMEOUT` (5 seconds), and a wait that times out raises `AssertionError` with a message that names what did not happen.
+- No result depends on a timed wait. A caller waits on an `Event` or a `Condition` with the bound `TIMEOUT` (5 seconds): the test thread, `settle()`, `drain()`, `close()`, `end_all()` and a held thread. A wait that times out raises `AssertionError` with a message that names what did not happen. A worker that waits for work has no bound, and it is a daemon thread.
 - A worker thread never joins itself.
 - Each thread is a daemon thread, and `end_all()` and `close()` end every thread, also after a failed test.
 
@@ -22,7 +22,7 @@ A real player answers on its own thread, ends a track when it chooses, and does 
 | `at_hold` | An `Event`. It is set while the worker waits at a hold with a job in hand. `release()` clears it. |
 | `release()` | Ends the hold. |
 | `drain()` | Calls `release()`, then waits until every posted job ran. Raises `AssertionError` after `TIMEOUT`. Raises `AssertionError` at once when the worker calls it, because the worker cannot wait for itself. |
-| `close()` | Calls `release()`, runs the jobs that remain, ends the worker and joins it. Raises `AssertionError` when the worker still runs after `TIMEOUT`. A second call does nothing. |
+| `close()` | Calls `release()`, runs the jobs that remain, ends the worker and joins it. Raises `AssertionError` when the worker still runs after `TIMEOUT`. A second call does nothing. Raises `AssertionError` at once when the worker calls it. |
 | `errors` | A list with each exception that a job raised. The worker logs the exception and runs the next job. |
 
 Read `errors` at the end of a test. A job that raised does not fail the test by itself.
@@ -31,7 +31,7 @@ Read `errors` at the end of a test. A job that raised does not fail the test by 
 
 `FakePopen` replaces `subprocess.Popen`. The thread that makes the `FakePopen` is the test thread. Each call makes a `FakeProcess`, and the object records it.
 
-A `FakeProcess` runs until a test or the plugin ends it. It exits on its own thread. `exit()`, `terminate()` and `kill()` only post the exit code. A caller sees the exit through `poll()` or `wait()`.
+A `FakeProcess` has no `stdin`, `stdout` or `communicate()`, so it does not replace a process that the plugin talks to through pipes. It runs until a test or the plugin ends it. It exits on its own thread. `exit()`, `terminate()` and `kill()` only post the exit code. A caller sees the exit through `poll()` or `wait()`.
 
 | `FakePopen` name | Description |
 |---|---|
@@ -44,7 +44,7 @@ A `FakeProcess` runs until a test or the plugin ends it. It exits on its own thr
 | `__call__(cmd, **kwargs)` | Makes a `FakeProcess`. |
 | `thread(*args, **kwargs)` | Stand-in for `threading.Thread`. It records the thread and makes it a daemon thread. |
 | `patch(module)` | Gives `module` copies of `subprocess` and `threading`. The copy of `subprocess` has this object as `Popen`. The copy of `threading` has `thread` as `Thread`. Each other name stays, for example `subprocess.DEVNULL` and `threading.Event`. The module must call `subprocess.Popen` and `threading.Thread` through these names (`import subprocess`, `import threading`). For a module that has `from threading import Thread`, use `mock.patch.object(module, "Thread", popen.thread)`, and likewise for `Popen`. A test covers both forms. Returns the started patcher. The caller stops it. |
-| `settle()` | Waits until each recorded thread, other than the caller, has ended or waits for a running process. A thread waits for a running process when it is in `wait()` of that process, or when its last call was a `poll()` that returned `None`. A held thread is not quiet. Raises `AssertionError` after `TIMEOUT`. The message names each thread that still runs and where it is held. |
+| `settle()` | Waits until each recorded thread, other than the caller, has ended or waits for a running process. A thread waits for a running process when it is in `wait()` of that process, or when its last call was a `poll()` that returned `None`. A held thread is not quiet. A thread that polled `None` counts as waiting until its next call into the fakes, so `settle()` can return before a report that such a thread makes without another call. A recorded thread that lives as long as the backend makes `settle()` and `end_all()` fail after `TIMEOUT`: patch only the module that starts the threads of each track, or do not record that thread. Raises `AssertionError` after `TIMEOUT`. The message names each thread that still runs and where it is held. |
 | `end_all()` | Releases the start hold and each held watcher, calls `exit(0)` on each process, and joins each recorded thread and each process worker. A process that a thread makes after `end_all()` exits at once with code 0. Raises `AssertionError` when a thread still runs after `TIMEOUT`. |
 
 | `FakeProcess` name | Description |

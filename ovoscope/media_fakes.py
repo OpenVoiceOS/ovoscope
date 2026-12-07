@@ -44,6 +44,7 @@ class PlayerThread:
         self._jobs: Deque[Callable[[], None]] = collections.deque()
         self._pending = 0
         self._held = False
+        self._releases = 0
         self._closed = False
         self._worker = threading.Thread(target=self._run, name=name, daemon=True)
         self._worker.start()
@@ -65,6 +66,7 @@ class PlayerThread:
     def release(self) -> None:
         with self._cond:
             self._held = False
+            self._releases += 1
             self.at_hold.clear()
             self._cond.notify_all()
 
@@ -83,6 +85,10 @@ class PlayerThread:
 
     def close(self) -> None:
         """Release, run the jobs that remain, and end the worker."""
+        if threading.current_thread() is self._worker:
+            raise AssertionError(
+                f"close() called by {self._worker.name}: the worker would "
+                f"join itself")
         with self._cond:
             if self._closed:
                 return
@@ -98,7 +104,8 @@ class PlayerThread:
                     return
                 if self._held:
                     self.at_hold.set()
-                    self._cond.wait_for(lambda: not self._held)
+                    seen = self._releases
+                    self._cond.wait_for(lambda: self._releases != seen)
                 job = self._jobs.popleft()
             try:
                 job()
@@ -160,7 +167,6 @@ class FakeProcess:
             if self.commanded.is_set():
                 return
             self.commanded.set()
-            self._cond.notify_all()
         self._codes.put(code)
 
     def terminate(self) -> None:
@@ -270,7 +276,7 @@ class FakePopen:
         self._owner = threading.current_thread()
         self._cond = threading.Condition()
         self._armed = False
-        self._released = False
+        self._releases = 0
         self._ended = False
         # thread -> the running process that it waits for, or polled
         self._waits: Dict[threading.Thread, FakeProcess] = {}
@@ -302,10 +308,12 @@ class FakePopen:
     def _hold_start(self, thread: threading.Thread) -> None:
         """Wait for ``release_start()``. Hold ``_cond``."""
         self._armed = False
+        seen = self._releases
         self._held[thread] = AT_START
         self.at_start_hold.set()
         self._cond.notify_all()
-        released = self._cond.wait_for(lambda: self._released, TIMEOUT)
+        released = self._cond.wait_for(
+            lambda: self._releases != seen, TIMEOUT)
         del self._held[thread]
         self._cond.notify_all()
         if not released:
@@ -317,18 +325,17 @@ class FakePopen:
         ``release_start()``. The calls after it do not wait."""
         with self._cond:
             self._armed = True
-            self._released = False
             self.at_start_hold.clear()
 
     def release_start(self) -> None:
         with self._cond:
             self._armed = False
-            self._released = True
+            self._releases += 1
             self._cond.notify_all()
 
     def thread(self, *args: Any, **kwargs: Any) -> threading.Thread:
         """Stand-in for ``threading.Thread``. It makes a daemon thread."""
-        kwargs.setdefault("daemon", True)
+        kwargs["daemon"] = True
         return _PopenThread(self, *args, **kwargs)
 
     def patch(self, module: types.ModuleType) -> Any:

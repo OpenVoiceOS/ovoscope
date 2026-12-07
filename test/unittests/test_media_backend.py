@@ -691,10 +691,11 @@ class TestMediaBackendConformance(unittest.TestCase):
         self.assertFalse(test.backend.held)
 
     def test_stop_that_raises_while_start_is_held_fails_with_its_exception(self):
-        case = conformance_case(StopRaisesWhileHeld)
+        test = conformance_case(StopRaisesWhileHeld)(BEFORE_START)
         with mock.patch("threading.excepthook") as excepthook:
-            result, failed, _ = run_case_tests(case, [BEFORE_START])
-        self.assertEqual(failed, {BEFORE_START})
+            result = unittest.TextTestRunner(stream=io.StringIO()).run(test)
+        self.assertEqual(len(result.failures + result.errors), 1)
+        self.assertFalse(test.backend.held, "the start was not released")
         message = (result.failures + result.errors)[0][1]
         self.assertIn("RuntimeError: boom", message)
         self.assertNotIn("did not return", message)

@@ -328,3 +328,58 @@ class TestCli:
         with pytest.raises(SystemExit):
             self._run("--skill", SKILL_ID, "--checkout", str(tmp_path),
                       "--slot", "query")
+
+    @pytest.mark.parametrize("value", ["0", "-3"])
+    def test_max_per_intent_below_one_is_a_usage_error(self, value, capsys):
+        with pytest.raises(SystemExit) as exc:
+            self._run("--skill", SKILL_ID, "--max-per-intent", value)
+        assert exc.value.code == 2
+        assert f"must be at least 1, got {value}" in capsys.readouterr().err
+
+    def test_out_and_report_parent_directories_are_created(self, tmp_path):
+        _skill(tmp_path, {"greet.intent": "hello\n"})
+        out = tmp_path / "no" / "dir" / "rows.jsonl"
+        report = tmp_path / "other" / "report.json"
+        assert self._run("--skill", SKILL_ID, "--checkout", str(tmp_path),
+                         "--lang", "en-us", "--out", str(out),
+                         "--report", str(report)) == 0
+        assert json.loads(out.read_text().splitlines()[0])["utterance"] == "hello"
+        assert json.loads(report.read_text())["rows"] == 1
+
+    @pytest.mark.parametrize("name", ["Play.intent", "song.entity", "x.voc"])
+    def test_non_utf8_resource_of_each_kind_names_the_file(
+            self, tmp_path, capsys, name):
+        _skill(tmp_path, {"Play.intent": "play {song} <x>\n",
+                          "song.entity": "tune\n", "x.voc": "now\n"})
+        (tmp_path / "locale" / "en-us" / name).write_bytes(b"caf\xe9\n")
+        out = tmp_path / "rows.jsonl"
+        with pytest.raises(SystemExit) as exc:
+            self._run("--skill", SKILL_ID, "--checkout", str(tmp_path),
+                      "--lang", "en-us", "--out", str(out))
+        assert exc.value.code == 1
+        assert (f"ERROR: locale/en-us/{name}: not UTF-8 text "
+                "(invalid continuation byte at byte 3)"
+                in capsys.readouterr().err)
+        assert not out.exists()
+
+    @pytest.mark.parametrize("flag", ["--out", "--report"])
+    def test_output_path_under_a_regular_file(self, tmp_path, capsys, flag):
+        _skill(tmp_path, {"greet.intent": "hello\n"})
+        blocker = tmp_path / "f"
+        blocker.write_text("x")
+        target = blocker / "a.out"
+        with pytest.raises(SystemExit) as exc:
+            self._run("--skill", SKILL_ID, "--checkout", str(tmp_path),
+                      "--lang", "en-us", flag, str(target))
+        assert exc.value.code == 1
+        assert f"ERROR: cannot write {target}: " in capsys.readouterr().err
+
+
+def test_only_language_tag_directories_are_languages(tmp_path):
+    _skill(tmp_path, {"greet.intent": "hello\n"}, lang="en-US")
+    _skill(tmp_path, {"greet.intent": "ola\n"}, lang="pt-PT")
+    for junk in ("__pycache__", ".git", "common", "x"):
+        _skill(tmp_path, {"x.intent": "junk\n"}, lang=junk)
+    result = generate_rows(tmp_path, SKILL_ID)
+    assert sorted(result.intents) == ["en-US", "pt-PT"]
+    assert sorted({r.lang for r in result.rows}) == ["en-US", "pt-PT"]

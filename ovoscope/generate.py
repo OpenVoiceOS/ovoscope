@@ -224,6 +224,14 @@ def find_locale_dir(checkout: Path) -> Optional[Path]:
     return min(found, key=lambda p: (len(p.parts), str(p)))
 
 
+# OVOS-INTENT-2 §2: a language directory is named with a BCP-47 tag
+_LANG_TAG = re.compile(r"[A-Za-z]{2,3}(-[A-Za-z0-9]+)*")
+
+
+class UnreadableLocaleFile(Exception):
+    """A locale file that is not UTF-8 text."""
+
+
 def _lang_dirs(locale_dir: Path, langs: Optional[Sequence[str]]
                ) -> List[Tuple[str, Path]]:
     """``(standardized lang, dir)`` for each requested language, or for
@@ -231,7 +239,8 @@ def _lang_dirs(locale_dir: Path, langs: Optional[Sequence[str]]
     from ovos_spec_tools import find_lang_dir, standardize_lang
     if not langs:
         return sorted((standardize_lang(p.name), p)
-                      for p in locale_dir.iterdir() if p.is_dir())
+                      for p in locale_dir.iterdir()
+                      if p.is_dir() and _LANG_TAG.fullmatch(p.name))
     out = []
     for lang in langs:
         lang_dir = find_lang_dir(locale_dir, lang, max_distance=0)
@@ -344,6 +353,26 @@ def _slot_values(slots: Sequence[str], lang: str,
 # ---------------------------------------------------------------------------
 # Generation
 # ---------------------------------------------------------------------------
+_READ_SUFFIXES = (".intent", ".entity", ".voc")
+
+
+def _first_unreadable(checkout: Path, lang_dirs: Sequence[Path]
+                      ) -> Optional[UnreadableLocaleFile]:
+    """The error for the first ``.intent``, ``.entity`` or ``.voc`` file
+    under ``lang_dirs`` that is not UTF-8 text, or ``None``."""
+    for lang_dir in lang_dirs:
+        for path in sorted(lang_dir.rglob("*")):
+            if path.suffix not in _READ_SUFFIXES or not path.is_file():
+                continue
+            try:
+                path.read_text(encoding="utf-8-sig")
+            except UnicodeDecodeError as err:
+                return UnreadableLocaleFile(
+                    f"{path.relative_to(checkout).as_posix()}: not UTF-8 "
+                    f"text ({err.reason} at byte {err.start})")
+    return None
+
+
 def generate_rows(checkout: Path, skill_id: str,
                   langs: Optional[Sequence[str]] = None,
                   max_per_intent: int = DEFAULT_MAX_PER_INTENT,
@@ -363,7 +392,30 @@ def generate_rows(checkout: Path, skill_id: str,
     Returns:
         A :class:`GenerateResult`; its ``rows`` are empty when the skill has
         no ``.intent`` templates for the requested languages.
+
+    Raises:
+        UnreadableLocaleFile: a ``.intent``, ``.entity`` or ``.voc`` file is
+            not UTF-8 text.
     """
+    try:
+        return _generate_rows(checkout, skill_id, langs, max_per_intent,
+                              slot_values)
+    except UnicodeDecodeError:
+        checkout = Path(checkout).resolve()
+        locale_dir = find_locale_dir(checkout)
+        lang_dirs = [d for _, d in _lang_dirs(locale_dir, langs)]
+        error = _first_unreadable(checkout, lang_dirs)
+        if error is None:
+            raise
+        raise error from None
+
+
+def _generate_rows(checkout: Path, skill_id: str,
+                   langs: Optional[Sequence[str]],
+                   max_per_intent: int,
+                   slot_values: Optional[Mapping[str, List[str]]],
+                   ) -> GenerateResult:
+    """The body of :func:`generate_rows`."""
     from ovos_spec_tools import (LocaleResources, MalformedTemplate,
                                  declared_slot_types, read_resource_file)
     from ovos_utils.bracket_expansion import expand_slots

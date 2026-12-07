@@ -2,7 +2,7 @@
 
 `MediaBackendConformanceHarness` (`ovoscope.media_backend`) checks the events that a MediaBackend v2 plugin reports. The plugin calls `report(PlaybackEvent, **data)`, and the harness compares each call with the rules in `ovos_plugin_manager.templates.media`. The harness runs the backend alone, with the plugin's own fake player. It needs no daemon and no bus.
 
-The harness needs `ovos-plugin-manager>=3.2.4a1`. That version drops an `END_OF_MEDIA` or `ERROR` report with no uri, and does not forward the `TRACK_START` of a play that `stop()` ended before the start. Install it with the `media` extra.
+The harness needs `ovos-plugin-manager>=3.2.4a2`. That version drops an `END_OF_MEDIA` or `ERROR` report with no uri, and does not forward the `TRACK_START` of a play that `stop()` ended before the start. It reports `STOPPED` for each track that one `stop()` ends. Install it with the `media` extra.
 
 For the `ovos-media` player daemon, see [media-testing.md](media-testing.md).
 

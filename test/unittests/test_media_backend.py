@@ -16,7 +16,7 @@ import pytest
 try:
     from ovos_plugin_manager.templates.media import AudioPlayerBackend, PlaybackEvent
 except ImportError:
-    pytest.skip("ovoscope.media_backend needs ovos-plugin-manager>=3.2.4a1",
+    pytest.skip("ovoscope.media_backend needs ovos-plugin-manager>=3.2.4a2",
                 allow_module_level=True)
 
 from ovoscope import media_backend
@@ -353,6 +353,41 @@ class StopSwitchReportsEndOfFirst(StopSwitchReportsEnd):
 
 class StopSwitchReportsEndOfSecond(StopSwitchReportsEnd):
     end_uri = "current"
+
+
+class StopSwitchEndsBothTracks(FakeBackend):
+    """The host loads b while a plays and calls stop(). The player drops the
+    load of b, and on its own thread reports the end of a, then the end of b
+    with no TRACK_START of b."""
+
+    def __init__(self, config=None, bus=None):
+        super().__init__(config, bus)
+        self.player = PlayerThread()
+        self.previous = None
+        self.start_pending = False
+
+    def load_track(self, uri, metadata=None):
+        self.previous = self.uri if self.playing else None
+        return super().load_track(uri, metadata)
+
+    def play(self):
+        if self.previous is None:
+            return super().play()
+        self.start_pending = True
+
+    def _stop(self):
+        if not self.start_pending:
+            return super()._stop()
+        self.start_pending = False
+        self.playing = False
+        first, second = self.previous, self.uri
+        self.player.post(lambda: self.report_track_end(uri=first))
+        self.player.post(lambda: self.report_track_end(uri=second))
+        return True
+
+    def shutdown(self):
+        super().shutdown()
+        self.player.close()
 
 
 class SilentStop(FakeBackend):
@@ -829,6 +864,13 @@ class TestMediaBackendConformance(unittest.TestCase):
                 _, failed, _ = run_case_tests(conformance_case(backend_cls),
                                               [SWITCH_STOP])
                 self.assertEqual(failed, set() if passes else {SWITCH_STOP})
+
+    def test_stop_during_switch_may_end_both_tracks(self):
+        case = conformance_case(StopSwitchEndsBothTracks,
+                                settle=lambda self: self.backend.player.drain())
+        result, failed, _ = run_case_tests(case, [SWITCH_STOP])
+        self.assertEqual(failed, set(), result.failures + result.errors)
+        self.assertEqual(result.testsRun, 1)
 
     def test_abstract_intermediate_base_is_not_collected(self):
         class Intermediate(media_backend.MediaBackendConformanceHarness):

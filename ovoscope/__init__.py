@@ -1758,7 +1758,7 @@ class CaptureSession:
         msg = Message.deserialize(msg)
         if msg.msg_type in self.async_messages:
             self.async_responses.append(msg)
-        elif not any(_topic_matches(msg.msg_type, t) for t in self.ignore_messages):
+        elif msg.msg_type not in self.ignore_messages:
             self.responses.append(msg)
 
     def handle_end_of_test(self, msg: Message):

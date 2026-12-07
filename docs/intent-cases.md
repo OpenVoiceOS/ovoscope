@@ -80,8 +80,9 @@ routing, using `End2EndTest` under the hood.
   `AssertionError` up front if `case.intent` has no entry in `handlers`.
 
 `ignore_messages` defaults to `DEFAULT_IGNORE_MESSAGES` (`"speak"`,
-`"mycroft.audio.play_sound"`, `"ovos.common_play.stop.response"`) — message
-types that are noisy or non-deterministic and should not be asserted on.
+`"mycroft.audio.play_sound"`, `"ovos.common_play.stop.response"`, each under
+its legacy and its spec name) — message types that are noisy or
+non-deterministic and should not be asserted on.
 
 ## `register_intent_case_tests(target_globals, *, skill_id, handlers, cases_dir, pipelines=None, ignore_messages=None, timeout=30, m2v_warmup=10.0) -> Dict[str, type]`
 Create per-pipeline `TestCase` classes in `target_globals` (pass `globals()`

@@ -346,6 +346,76 @@ class TestCli:
         assert json.loads(out.read_text().splitlines()[0])["utterance"] == "hello"
         assert json.loads(report.read_text())["rows"] == 1
 
+    @pytest.mark.parametrize("langs", [("--lang", "en-us", "--lang", "en-US"),
+                                       ("--lang", "en-us,en-US")])
+    def test_repeated_language_is_read_once(self, tmp_path, capsys, langs):
+        _skill(tmp_path, {"greet.intent": "(hi|hello)\n"}, lang="en-US")
+        assert self._run("--skill", SKILL_ID, "--checkout", str(tmp_path),
+                         "--lang", "en-US") == 0
+        single = capsys.readouterr().out.splitlines()
+        assert len(single) == 2
+        assert self._run("--skill", SKILL_ID, "--checkout", str(tmp_path),
+                         *langs) == 0
+        assert capsys.readouterr().out.splitlines() == single
+
+    def test_absent_language_warns_and_exits_2(self, tmp_path, capsys):
+        _skill(tmp_path, {"greet.intent": "hello\n"}, lang="en-US")
+        report = tmp_path / "report.json"
+        assert self._run("--skill", SKILL_ID, "--checkout", str(tmp_path),
+                         "--lang", "de-DE", "--report", str(report)
+                         ) == EXIT_NOTHING_GENERATED
+        err = capsys.readouterr().err.splitlines()
+        assert err == [f"WARNING: no locale directory for de-DE in {tmp_path}",
+                       "0 rows from 0 intent(s) in 0 language(s); 0 "
+                       "skipped, 0 warning(s)"]
+        assert json.loads(report.read_text())["missing_langs"] == ["de-DE"]
+
+    def test_two_absent_languages_warn_once_each(self, tmp_path, capsys):
+        _skill(tmp_path, {"greet.intent": "hello\n"}, lang="en-US")
+        assert self._run("--skill", SKILL_ID, "--checkout", str(tmp_path),
+                         "--lang", "de-DE,fr-FR") == EXIT_NOTHING_GENERATED
+        warnings = [l for l in capsys.readouterr().err.splitlines()
+                    if l.startswith("WARNING")]
+        assert warnings == [
+            f"WARNING: no locale directory for de-DE in {tmp_path}",
+            f"WARNING: no locale directory for fr-FR in {tmp_path}"]
+
+    def test_present_and_absent_language(self, tmp_path, capsys):
+        _skill(tmp_path, {"greet.intent": "hello\n"}, lang="en-US")
+        report = tmp_path / "report.json"
+        assert self._run("--skill", SKILL_ID, "--checkout", str(tmp_path),
+                         "--lang", "en-US", "--lang", "de-DE",
+                         "--report", str(report)) == 0
+        captured = capsys.readouterr()
+        assert [json.loads(l)["utterance"]
+                for l in captured.out.splitlines()] == ["hello"]
+        assert [l for l in captured.err.splitlines()
+                if l.startswith("WARNING")] == [
+            f"WARNING: no locale directory for de-DE in {tmp_path}"]
+        assert json.loads(report.read_text())["missing_langs"] == ["de-DE"]
+
+    def test_report_lists_no_missing_language_when_all_present(self, tmp_path):
+        _skill(tmp_path, {"greet.intent": "hello\n"}, lang="en-US")
+        result = generate_rows(tmp_path, SKILL_ID, ["en-US"])
+        assert result.missing_langs == []
+        assert result.report()["missing_langs"] == []
+
+    def test_absent_checkout_is_an_error(self, tmp_path, capsys):
+        gone, out = tmp_path / "nodir", tmp_path / "rows.jsonl"
+        with pytest.raises(SystemExit) as exc:
+            self._run("--skill", SKILL_ID, "--checkout", str(gone),
+                      "--out", str(out))
+        assert exc.value.code == 1
+        assert capsys.readouterr().err == f"ERROR: checkout not found: {gone}\n"
+        assert not out.exists()
+
+    def test_checkout_without_locale_dir_warns_and_exits_2(self, tmp_path,
+                                                           capsys):
+        assert self._run("--skill", SKILL_ID, "--checkout", str(tmp_path)
+                         ) == EXIT_NOTHING_GENERATED
+        assert capsys.readouterr().err.splitlines()[0] == \
+            f"WARNING: no locale directory in {tmp_path}"
+
     @pytest.mark.parametrize("name", ["Play.intent", "song.entity", "x.voc"])
     def test_non_utf8_resource_of_each_kind_names_the_file(
             self, tmp_path, capsys, name):

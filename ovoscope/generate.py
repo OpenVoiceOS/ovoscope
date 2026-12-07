@@ -189,6 +189,8 @@ class GenerateResult:
     warnings: List[SkippedTemplate] = dataclasses.field(default_factory=list)
     #: ``{lang: {intent: {"templates": n, "rows": n, "capped": bool}}}``
     intents: Dict[str, Dict[str, dict]] = dataclasses.field(default_factory=dict)
+    #: requested languages with no directory under ``locale/``, as given
+    missing_langs: List[str] = dataclasses.field(default_factory=list)
 
     def report(self) -> dict:
         return {
@@ -196,6 +198,7 @@ class GenerateResult:
             "source": SOURCE_GENERATED,
             "rows": len(self.rows),
             "intents": self.intents,
+            "missing_langs": self.missing_langs,
             "skipped": [s.as_dict() for s in self.skipped],
             "warnings": [w.as_dict() for w in self.warnings],
         }
@@ -233,20 +236,26 @@ class UnreadableLocaleFile(Exception):
 
 
 def _lang_dirs(locale_dir: Path, langs: Optional[Sequence[str]]
-               ) -> List[Tuple[str, Path]]:
-    """``(standardized lang, dir)`` for each requested language, or for
-    every language the skill ships when ``langs`` is empty."""
+               ) -> Tuple[List[Tuple[str, Path]], List[str]]:
+    """``((standardized lang, dir) pairs, missing langs)``.
+
+    Each directory appears once, under the first spelling that names it.
+    ``langs`` empty means every language the skill ships. ``missing`` lists
+    the requested tags, as given, that have no directory."""
     from ovos_spec_tools import find_lang_dir, standardize_lang
     if not langs:
         return sorted((standardize_lang(p.name), p)
                       for p in locale_dir.iterdir()
-                      if p.is_dir() and _LANG_TAG.fullmatch(p.name))
-    out = []
+                      if p.is_dir() and _LANG_TAG.fullmatch(p.name)), []
+    found: Dict[Path, str] = {}
+    missing = []
     for lang in langs:
         lang_dir = find_lang_dir(locale_dir, lang, max_distance=0)
-        if lang_dir is not None:
-            out.append((standardize_lang(lang), lang_dir))
-    return out
+        if lang_dir is None:
+            missing.append(lang)
+        elif lang_dir not in found:
+            found[lang_dir] = standardize_lang(lang)
+    return [(lang, d) for d, lang in found.items()], missing
 
 
 def _intent_files(lang_dir: Path) -> Dict[str, List[Path]]:
@@ -403,7 +412,7 @@ def generate_rows(checkout: Path, skill_id: str,
     except UnicodeDecodeError:
         checkout = Path(checkout).resolve()
         locale_dir = find_locale_dir(checkout)
-        lang_dirs = [d for _, d in _lang_dirs(locale_dir, langs)]
+        lang_dirs = [d for _, d in _lang_dirs(locale_dir, langs)[0]]
         error = _first_unreadable(checkout, lang_dirs)
         if error is None:
             raise
@@ -430,7 +439,8 @@ def _generate_rows(checkout: Path, skill_id: str,
         return result
     resources = LocaleResources(str(locale_dir))
 
-    for lang, lang_dir in _lang_dirs(locale_dir, langs):
+    lang_dirs, result.missing_langs = _lang_dirs(locale_dir, langs)
+    for lang, lang_dir in lang_dirs:
         entities = resources.entities(lang_dir.name)
         vocab = resources.vocabularies(lang_dir.name)
         per_intent: Dict[str, dict] = {}

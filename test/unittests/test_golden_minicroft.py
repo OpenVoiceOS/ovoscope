@@ -31,7 +31,7 @@ from ovoscope import (get_minicroft, get_m2v_minicroft, is_pipeline_available,
                       m2v_model_labels, LEAN_DEFAULT_PIPELINE,
                       M2V_DUAL_PIPELINE,
                       M2V_PUBLISHED_MODEL)
-from ovoscope.golden import GoldenRow
+from ovoscope.golden import GoldenRow, load_golden_rows
 from ovoscope.golden_minicroft import (EXIT_ALL_GAPS, EXIT_ALL_SKIPPED,
                                        EXIT_MISS, EXIT_PRESET,
                                        PresetUnavailable, RootDirMismatch,
@@ -1768,3 +1768,46 @@ class TestTheLangDirectoryIsWalkedRecursively(unittest.TestCase):
                 {"hello"})
         finally:
             trap.rmdir()
+
+
+class TestGeneratedRowsAreNotCoverageGaps(unittest.TestCase):
+    """A row of ``ovoscope generate`` is a sample of the skill's own template.
+
+    Its expected name is the stem of an ``.intent`` file, so the name always
+    exists for the locale. If a miss became a coverage gap, an intent that
+    never registers would give a green run.
+    """
+
+    def setUp(self):
+        self.root = Path(tempfile.mkdtemp(prefix="ovoscope-generated-"))
+        self.addCleanup(shutil.rmtree, self.root, ignore_errors=True)
+        loc = self.root / "locale" / "en-US"
+        loc.mkdir(parents=True)
+        (loc / "Orphan.intent").write_text("call the orphan\n", encoding="utf-8")
+
+    def _missed(self, line: dict) -> RowResult:
+        rows_file = self.root / "rows.jsonl"
+        rows_file.write_text(json.dumps(line) + "\n", encoding="utf-8")
+        row = load_golden_rows(rows_file)[0]
+        result = RowResult(row.utterance, row.lang, row.expected_intent, [],
+                           False, True, 0.0)
+        _mark_coverage_gaps([result], [row], SKILL_ID, self.root, {},
+                            NO_PACKAGE)
+        return result
+
+    def _generated_line(self) -> dict:
+        from ovoscope.generate import GeneratedRow
+        return GeneratedRow(skill_id=SKILL_ID, utterance="call the orphan",
+                            lang="en-US", intent_label="Orphan",
+                            template="call the orphan",
+                            source_file="locale/en-US/Orphan.intent").as_dict()
+
+    def test_a_missed_generated_row_is_a_miss(self):
+        self.assertFalse(self._missed(self._generated_line()).gap)
+
+    def test_the_same_row_drafted_by_hand_is_a_gap(self):
+        """The control: without ``source: generated`` the row waits for a
+        native speaker, so the first test cannot pass by accident."""
+        line = self._generated_line()
+        del line["source"]
+        self.assertTrue(self._missed(line).gap)

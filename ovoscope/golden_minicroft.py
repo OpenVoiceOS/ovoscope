@@ -539,6 +539,15 @@ def _machine_generated(row: GoldenRow) -> bool:
     return bool(row.provenance.get("machine_generated"))
 
 
+def _pending_validation(row: GoldenRow) -> bool:
+    """A drafted sentence that no native speaker has confirmed.
+
+    A row that ``ovoscope generate`` wrote is not one: its sentence is a
+    sample of the skill's own template, so a miss is a defect.
+    """
+    return _machine_generated(row) and row.provenance.get("source") != "generated"
+
+
 def missing_resource(row: GoldenRow, skill_id: str, root: Path,
                      known_labels: Optional[Iterable[str]] = None,
                      package: OwnPackage = None) -> Optional[str]:
@@ -703,7 +712,7 @@ def _mark_coverage_gaps(results: List[RowResult],
     package of the checkout.
     """
     for result, row in zip(results, sources):
-        if row is None or result.matched or not _machine_generated(row):
+        if row is None or result.matched or not _pending_validation(row):
             continue
         missing = missing_resource(row, skill_id, skill_root,
                                    fired_labels.get(row.lang, set()),

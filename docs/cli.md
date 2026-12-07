@@ -261,6 +261,9 @@ A machine-drafted row that misses is a coverage gap only when the name it
 expects is a resource the skill ships for that row's locale. A row that
 names a resource nobody ships is a defect in the row, and it stays a miss
 that says which name is missing.
+A row that `ovoscope generate` wrote (`"source": "generated"`) is never a
+coverage gap: its sentence is a sample of the skill's own template, so a miss
+is a failure.
 
 The runner reads the resource names from the skill's own tree alone. The tree
 is `<root>/locale/<lang>` **and every directory below it**, which is how the
@@ -333,7 +336,7 @@ ovoscope generate --skill my-skill.openvoiceos --format intent-cases \
 | `--report` | None | JSON file with rows per intent, skipped templates and warnings. |
 | `--force` | off | Overwrite existing output files. |
 
-**How a row is made.** `ovos_spec_tools.inline_keywords` and `iter_expand`
+**How a row is made.** `ovos_spec_tools.inline_keywords` and `expand`
 (OVOS-INTENT-1) expand each template line, and
 `ovos_utils.bracket_expansion.expand_slots` fills its slots. A slot takes its
 values from its `.entity` file, then from `--slot`, then from a small table of
@@ -365,7 +368,9 @@ rows in the same order.
 `GoldenRow.provenance`. Intent-case files, which have no per-line fields,
 open with a comment saying the same. Padatious was trained on exactly these
 sentences, so a pass proves the intent is reachable: it registered, no other
-skill or pipeline stage took the sentence, and the handler ran. It does not
+skill or pipeline stage took the sentence, and the handler ran. A generated
+row that misses is a failure, not a coverage gap: `ovoscope golden` exits 1.
+It does not
 prove the skill understands other phrasings; that still needs hand-written
 golden rows. Keep the two apart in reports.
 

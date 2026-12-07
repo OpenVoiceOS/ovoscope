@@ -516,12 +516,13 @@ def cmd_generate(args: argparse.Namespace) -> int:
                                slot_values=slot_values)
     except UnreadableLocaleFile as exc:
         _die(str(exc))
-    for lang in result.missing_langs:
-        print(f"WARNING: no locale directory for {lang} in {args.checkout}",
-              file=sys.stderr)
-    if not result.rows and find_locale_dir(Path(args.checkout)) is None:
+    if find_locale_dir(Path(args.checkout)) is None:
         print(f"WARNING: no locale directory in {args.checkout}",
               file=sys.stderr)
+    else:
+        for lang in result.missing_langs:
+            print(f"WARNING: no locale directory for {lang} in "
+                  f"{args.checkout}", file=sys.stderr)
     for item in result.skipped:
         print(f"SKIPPED [{item.lang}] {item.intent} ({item.reason}): "
               f"{item.template!r} in {item.source_file}", file=sys.stderr)

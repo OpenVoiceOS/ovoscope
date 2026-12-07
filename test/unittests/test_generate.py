@@ -400,6 +400,48 @@ class TestCli:
         assert result.missing_langs == []
         assert result.report()["missing_langs"] == []
 
+    @pytest.mark.parametrize("langs", [("zz-ZZ", "zz-ZZ"), ("zz-ZZ", "zz-zz")])
+    def test_repeated_absent_language_is_listed_once(self, tmp_path, capsys,
+                                                     langs):
+        _skill(tmp_path, {"greet.intent": "hello\n"}, lang="en-US")
+        report = tmp_path / "report.json"
+        assert self._run("--skill", SKILL_ID, "--checkout", str(tmp_path),
+                         "--lang", langs[0], "--lang", langs[1],
+                         "--report", str(report)) == EXIT_NOTHING_GENERATED
+        assert [l for l in capsys.readouterr().err.splitlines()
+                if l.startswith("WARNING")] == [
+            f"WARNING: no locale directory for zz-ZZ in {tmp_path}"]
+        assert json.loads(report.read_text())["missing_langs"] == ["zz-ZZ"]
+
+    def test_first_spelling_of_a_directory_wins(self, tmp_path, capsys):
+        _skill(tmp_path, {"greet.intent": "hello\n"}, lang="en-US")
+        _skill(tmp_path, {"greet.intent": "hello\n"}, lang="en-GB")
+        # "en" resolves to the en-GB directory, so both tags name one directory
+        assert self._run("--skill", SKILL_ID, "--checkout", str(tmp_path),
+                         "--lang", "en-GB", "--lang", "en") == 0
+        rows = [json.loads(l) for l in capsys.readouterr().out.splitlines()]
+        assert [(r["lang"], r["utterance"]) for r in rows] == [
+            ("en-GB", "hello")]
+
+    def test_no_locale_dir_lists_each_requested_language_once(
+            self, tmp_path, capsys):
+        report = tmp_path / "r.json"
+        assert self._run("--skill", SKILL_ID, "--checkout", str(tmp_path),
+                         "--lang", "en-US,de-DE", "--lang", "en-us",
+                         "--report", str(report)) == EXIT_NOTHING_GENERATED
+        assert json.loads(report.read_text())["missing_langs"] == [
+            "en-US", "de-DE"]
+        err = capsys.readouterr().err
+        assert [l for l in err.splitlines() if l.startswith("WARNING")] == [
+            f"WARNING: no locale directory in {tmp_path}"]
+        assert "no locale directory for" not in err
+
+    def test_no_locale_dir_and_no_lang_lists_nothing(self, tmp_path):
+        report = tmp_path / "r.json"
+        assert self._run("--skill", SKILL_ID, "--checkout", str(tmp_path),
+                         "--report", str(report)) == EXIT_NOTHING_GENERATED
+        assert json.loads(report.read_text())["missing_langs"] == []
+
     def test_absent_checkout_is_an_error(self, tmp_path, capsys):
         gone, out = tmp_path / "nodir", tmp_path / "rows.jsonl"
         with pytest.raises(SystemExit) as exc:

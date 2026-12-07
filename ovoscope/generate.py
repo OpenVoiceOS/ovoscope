@@ -235,27 +235,31 @@ class UnreadableLocaleFile(Exception):
     """A locale file that is not UTF-8 text."""
 
 
-def _lang_dirs(locale_dir: Path, langs: Optional[Sequence[str]]
+def _lang_dirs(locale_dir: Optional[Path], langs: Optional[Sequence[str]]
                ) -> Tuple[List[Tuple[str, Path]], List[str]]:
     """``((standardized lang, dir) pairs, missing langs)``.
 
     Each directory appears once, under the first spelling that names it.
     ``langs`` empty means every language the skill ships. ``missing`` lists
-    the requested tags, as given, that have no directory."""
+    each requested tag with no directory once, as first given; it holds
+    every requested tag when ``locale_dir`` is ``None``."""
     from ovos_spec_tools import find_lang_dir, standardize_lang
     if not langs:
+        if locale_dir is None:
+            return [], []
         return sorted((standardize_lang(p.name), p)
                       for p in locale_dir.iterdir()
                       if p.is_dir() and _LANG_TAG.fullmatch(p.name)), []
     found: Dict[Path, str] = {}
-    missing = []
+    missing: Dict[str, str] = {}
     for lang in langs:
-        lang_dir = find_lang_dir(locale_dir, lang, max_distance=0)
+        lang_dir = (None if locale_dir is None
+                    else find_lang_dir(locale_dir, lang, max_distance=0))
         if lang_dir is None:
-            missing.append(lang)
+            missing.setdefault(standardize_lang(lang), lang)
         elif lang_dir not in found:
             found[lang_dir] = standardize_lang(lang)
-    return [(lang, d) for d, lang in found.items()], missing
+    return [(lang, d) for d, lang in found.items()], list(missing.values())
 
 
 def _intent_files(lang_dir: Path) -> Dict[str, List[Path]]:
@@ -435,11 +439,10 @@ def _generate_rows(checkout: Path, skill_id: str,
     overrides = {k: list(v) for k, v in (slot_values or {}).items()}
     result = GenerateResult(skill_id=skill_id)
     locale_dir = find_locale_dir(checkout)
+    lang_dirs, result.missing_langs = _lang_dirs(locale_dir, langs)
     if locale_dir is None:
         return result
     resources = LocaleResources(str(locale_dir))
-
-    lang_dirs, result.missing_langs = _lang_dirs(locale_dir, langs)
     for lang, lang_dir in lang_dirs:
         entities = resources.entities(lang_dir.name)
         vocab = resources.vocabularies(lang_dir.name)

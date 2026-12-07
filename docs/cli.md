@@ -385,9 +385,11 @@ has the shape of a language tag is a language. A directory such as
 spelling (`--lang en-us --lang en-US`, or `--lang en-us,en-US`), is read one
 time under the first spelling. A requested language with no directory under
 `locale/` gives one stderr line, `WARNING: no locale directory for <lang> in
-<checkout>`, and `--report` lists it under `missing_langs` (an empty list when
-none). The other requested languages still generate. A checkout with no
-`locale/` directory gives `WARNING: no locale directory in <checkout>`. A
+<checkout>`, and `--report` lists it under `missing_langs`, one time under the
+first spelling given (`zz-ZZ` and `zz-zz` count as one). The other requested
+languages still generate. A checkout with no `locale/` directory gives the one
+line `WARNING: no locale directory in <checkout>`, and `missing_langs` lists
+every requested language. Without `--lang`, `missing_langs` is an empty list. A
 `--checkout` that is not a directory stops the run with `ERROR: checkout not
 found: <path>` before any read.
 

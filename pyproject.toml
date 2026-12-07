@@ -62,7 +62,7 @@ audio = ["ovos-audio>=1.3.0a1", "ovos-spec-tools>=0.10.0a1"]
 # OCP / ovos-media player harnesses (ovoscope.media: OCPPlayerHarness, ...).
 # 3.0.0a1 floor: the first release whose services take MediaBackend v2
 # events, which real-backend mode drives.
-media = ["ovos-media>=3.0.0a1", "ovos-plugin-manager>=3.1.1a1"]
+media = ["ovos-media>=3.0.0a1", "ovos-plugin-manager>=3.2.4a1"]
 # MiniListener plugin_instances path (feed_audio_stream) needs the dinkum
 # AudioTransformersService. >=0.7.2a1 is the first release that allows
 # ovos-bus-client 2.x (older pins cap it <2.0.0 and conflict with ovos-core).
@@ -96,7 +96,7 @@ tts = [
 test = [
     "ovos-audio>=1.3.0a1",
     "ovos-media>=3.0.0a1",
-    "ovos-plugin-manager>=3.1.1a1",
+    "ovos-plugin-manager>=3.2.4a1",
     "ovos-dinkum-listener>=0.7.2a1",
     "ovos-pydantic-models>=0.1.0",
     "numpy",

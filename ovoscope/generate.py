@@ -353,6 +353,25 @@ def _slot_values(slots: Sequence[str], lang: str,
 # ---------------------------------------------------------------------------
 # Generation
 # ---------------------------------------------------------------------------
+_READ_SUFFIXES = (".intent", ".entity", ".voc")
+
+
+def _first_unreadable(checkout: Path, lang_dirs: Sequence[Path]) -> UnreadableLocaleFile:
+    """The error for the first ``.intent``, ``.entity`` or ``.voc`` file
+    under ``lang_dirs`` that is not UTF-8 text."""
+    for lang_dir in lang_dirs:
+        for path in sorted(lang_dir.rglob("*")):
+            if path.suffix not in _READ_SUFFIXES or not path.is_file():
+                continue
+            try:
+                path.read_text(encoding="utf-8-sig")
+            except UnicodeDecodeError as err:
+                return UnreadableLocaleFile(
+                    f"{path.relative_to(checkout).as_posix()}: not UTF-8 "
+                    f"text ({err.reason} at byte {err.start})")
+    raise RuntimeError("a locale read failed on UTF-8, but every file decodes")
+
+
 def generate_rows(checkout: Path, skill_id: str,
                   langs: Optional[Sequence[str]] = None,
                   max_per_intent: int = DEFAULT_MAX_PER_INTENT,
@@ -372,7 +391,27 @@ def generate_rows(checkout: Path, skill_id: str,
     Returns:
         A :class:`GenerateResult`; its ``rows`` are empty when the skill has
         no ``.intent`` templates for the requested languages.
+
+    Raises:
+        UnreadableLocaleFile: a ``.intent``, ``.entity`` or ``.voc`` file is
+            not UTF-8 text.
     """
+    try:
+        return _generate_rows(checkout, skill_id, langs, max_per_intent,
+                              slot_values)
+    except UnicodeDecodeError:
+        checkout = Path(checkout).resolve()
+        locale_dir = find_locale_dir(checkout)
+        lang_dirs = [d for _, d in _lang_dirs(locale_dir, langs)]
+        raise _first_unreadable(checkout, lang_dirs) from None
+
+
+def _generate_rows(checkout: Path, skill_id: str,
+                   langs: Optional[Sequence[str]],
+                   max_per_intent: int,
+                   slot_values: Optional[Mapping[str, List[str]]],
+                   ) -> GenerateResult:
+    """The body of :func:`generate_rows`."""
     from ovos_spec_tools import (LocaleResources, MalformedTemplate,
                                  declared_slot_types, read_resource_file)
     from ovos_utils.bracket_expansion import expand_slots
@@ -396,12 +435,7 @@ def generate_rows(checkout: Path, skill_id: str,
             n_templates = 0
             for path in paths:
                 rel = path.relative_to(checkout).as_posix()
-                try:
-                    templates = read_resource_file(path)
-                except UnicodeDecodeError as err:
-                    raise UnreadableLocaleFile(
-                        f"{rel}: not UTF-8 text ({err.reason} at byte "
-                        f"{err.start})") from err
+                templates = read_resource_file(path)
                 slot_types = declared_slot_types(templates)
                 for template in templates:
                     n_templates += 1

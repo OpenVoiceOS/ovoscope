@@ -519,10 +519,12 @@ def cmd_generate(args: argparse.Namespace) -> int:
               f"{item.template!r} in {item.source_file}; rows still "
               f"generated", file=sys.stderr)
     if args.report:
-        Path(args.report).parent.mkdir(parents=True, exist_ok=True)
-        Path(args.report).write_text(
-            json.dumps(result.report(), indent=2, ensure_ascii=False),
-            encoding="utf-8")
+        report = json.dumps(result.report(), indent=2, ensure_ascii=False)
+        try:
+            Path(args.report).parent.mkdir(parents=True, exist_ok=True)
+            Path(args.report).write_text(report, encoding="utf-8")
+        except OSError as exc:
+            _die(f"cannot write {args.report}: {exc.strerror}")
 
     n_intents = sum(len(v) for v in result.intents.values())
     print(f"{len(result.rows)} rows from {n_intents} intent(s) in "
@@ -540,8 +542,12 @@ def cmd_generate(args: argparse.Namespace) -> int:
         print(f"wrote {len(paths)} case file(s) under {args.out}",
               file=sys.stderr)
     elif args.out:
-        Path(args.out).parent.mkdir(parents=True, exist_ok=True)
-        with open(args.out, "w", encoding="utf-8") as fh:
+        try:
+            Path(args.out).parent.mkdir(parents=True, exist_ok=True)
+            fh = open(args.out, "w", encoding="utf-8")
+        except OSError as exc:
+            _die(f"cannot write {args.out}: {exc.strerror}")
+        with fh:
             write_golden_rows(result.rows, fh)
         print(f"wrote {args.out}", file=sys.stderr)
     else:

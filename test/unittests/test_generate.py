@@ -346,17 +346,33 @@ class TestCli:
         assert json.loads(out.read_text().splitlines()[0])["utterance"] == "hello"
         assert json.loads(report.read_text())["rows"] == 1
 
-    def test_non_utf8_locale_file_names_the_file(self, tmp_path, capsys):
-        _skill(tmp_path, {"greet.intent": "hello\n"})
-        bad = tmp_path / "locale" / "en-us" / "Bad.intent"
-        bad.write_bytes(b"ol\xe9\n")
+    @pytest.mark.parametrize("name", ["Play.intent", "song.entity", "x.voc"])
+    def test_non_utf8_resource_of_each_kind_names_the_file(
+            self, tmp_path, capsys, name):
+        _skill(tmp_path, {"Play.intent": "play {song} <x>\n",
+                          "song.entity": "tune\n", "x.voc": "now\n"})
+        (tmp_path / "locale" / "en-us" / name).write_bytes(b"caf\xe9\n")
+        out = tmp_path / "rows.jsonl"
         with pytest.raises(SystemExit) as exc:
             self._run("--skill", SKILL_ID, "--checkout", str(tmp_path),
-                      "--lang", "en-us")
+                      "--lang", "en-us", "--out", str(out))
         assert exc.value.code == 1
-        assert ("ERROR: locale/en-us/Bad.intent: not UTF-8 text "
-                "(invalid continuation byte at byte 2)"
+        assert (f"ERROR: locale/en-us/{name}: not UTF-8 text "
+                "(invalid continuation byte at byte 3)"
                 in capsys.readouterr().err)
+        assert not out.exists()
+
+    @pytest.mark.parametrize("flag", ["--out", "--report"])
+    def test_output_path_under_a_regular_file(self, tmp_path, capsys, flag):
+        _skill(tmp_path, {"greet.intent": "hello\n"})
+        blocker = tmp_path / "f"
+        blocker.write_text("x")
+        target = blocker / "a.out"
+        with pytest.raises(SystemExit) as exc:
+            self._run("--skill", SKILL_ID, "--checkout", str(tmp_path),
+                      "--lang", "en-us", flag, str(target))
+        assert exc.value.code == 1
+        assert f"ERROR: cannot write {target}: " in capsys.readouterr().err
 
 
 def test_only_language_tag_directories_are_languages(tmp_path):

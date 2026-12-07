@@ -36,13 +36,16 @@ A `FakeProcess` runs until a test or the plugin ends it. It exits on its own thr
 | `FakePopen` name | Description |
 |---|---|
 | `processes` | The list of each `FakeProcess` that the object made. |
-| `threads` | The list of each thread that `thread()` made. |
-| `fail_next` | An exception. The next call raises it, and `fail_next` becomes `None`. |
+| `threads` | The list of each thread that `thread()` made and that was started. |
+| `fail_next` | An exception. The next call raises it, and `fail_next` becomes `None`. A held call raises it after the release. |
+| `hold_next_start()` | The next call on a thread other than the test thread sets `at_start_hold` and waits for `release_start()`, up to `TIMEOUT`. The calls after it do not wait. A call on the test thread while the hold is armed raises `AssertionError` at once and keeps the hold. |
+| `release_start()` | Ends the hold. The held call then goes on: it raises `fail_next` or makes the process. |
+| `at_start_hold` | An `Event`. A held call sets it. |
 | `__call__(cmd, **kwargs)` | Makes a `FakeProcess`. |
 | `thread(*args, **kwargs)` | Stand-in for `threading.Thread`. It records the thread and makes it a daemon thread. |
-| `patch(module)` | Gives `module` copies of `subprocess` and `threading`. The copy of `subprocess` has this object as `Popen`. The copy of `threading` has `thread` as `Thread`. Each other name stays, for example `subprocess.DEVNULL` and `threading.Event`. Returns the started patcher. The caller stops it. |
-| `settle()` | Joins each thread that can still report: each thread except the last, and the last thread too when the last process does not run. Raises `AssertionError` when a thread does not end within `TIMEOUT`. Never joins the calling thread. |
-| `end_all()` | Releases each held watcher, calls `exit(0)` on each process, and joins each recorded thread and each process worker. Raises `AssertionError` when a thread still runs after `TIMEOUT`. |
+| `patch(module)` | Gives `module` copies of `subprocess` and `threading`. The copy of `subprocess` has this object as `Popen`. The copy of `threading` has `thread` as `Thread`. Each other name stays, for example `subprocess.DEVNULL` and `threading.Event`. The module must call `subprocess.Popen` and `threading.Thread` through these names (`import subprocess`, `import threading`). For a module that has `from threading import Thread`, use `mock.patch.object(module, "Thread", popen.thread)`, and likewise for `Popen`. A test covers both forms. Returns the started patcher. The caller stops it. |
+| `settle()` | Waits until each recorded thread, other than the caller, has ended or waits for a running process. A thread waits for a running process when it is in `wait()` of that process, or when its last call was a `poll()` that returned `None`. A held thread is not quiet. Raises `AssertionError` after `TIMEOUT`. The message names each thread that still runs and where it is held. |
+| `end_all()` | Releases the start hold and each held watcher, calls `exit(0)` on each process, and joins each recorded thread and each process worker. Raises `AssertionError` when a thread still runs after `TIMEOUT`. |
 
 | `FakeProcess` name | Description |
 |---|---|
@@ -169,8 +172,7 @@ class TestProcessBackend(MediaBackendConformanceHarness):
     CHECK_STOP_WHILE_PAUSED = True
     CHECK_FAILED_START_WHILE_PLAYING = True
     CHECK_REPLAY = True
-    # CHECK_STOP_BEFORE_START is off: the monitor thread starts the process,
-    # and FakePopen has no hook that holds that start.
+    CHECK_STOP_BEFORE_START = True
     # SUPPORTS_TRACK_ERROR keeps its default, True.
 
     def setUp(self):
@@ -207,17 +209,19 @@ class TestProcessBackend(MediaBackendConformanceHarness):
     def late_event_from(self, uri):
         self.popen.processes[0].release_watcher()
 
+    def hold_next_start(self):
+        self.popen.hold_next_start()
+
+    def release_start(self):
+        self.popen.release_start()
+
     def settle(self):
         self.popen.settle()
 
     def test_late_event_carries_earlier_uri(self):
         self.late_end = True
         super().test_late_event_carries_earlier_uri()
-
 ```
-
-
-In this example the monitor thread starts the process, and `FakePopen` has no hook that holds that start. `CHECK_STOP_BEFORE_START` stays off.
 
 ## Example: a plugin that drives a player with verbs
 
@@ -358,6 +362,8 @@ class TestCallbackBackend(MediaBackendConformanceHarness):
         # closes after the backend shutdown, which posts a stop
         self.addCleanup(self.player.thread.close)
         super().setUp()
+        # a failed test leaves no hold when the backend shuts down
+        self.addCleanup(self.player.thread.release)
 
     def assert_no_job_failed(self):
         self.assertEqual(self.player.thread.errors, [])
@@ -390,8 +396,8 @@ class TestCallbackBackend(MediaBackendConformanceHarness):
 ## Rules for a driver
 
 - Register `end_all()` after `super().setUp()`. The harness registers the shutdown of the backend in `setUp()`, and cleanups run in reverse order. `end_all()` then ends each process before the shutdown.
-- Register `close()` before `super().setUp()` when the shutdown of the backend posts a job. A `post()` after `close()` raises `RuntimeError`, and the shutdown runs before a cleanup that was registered earlier.
-- Do not join the monitor of a running process. It waits for the process and ends when the test ends the process. `FakePopen.settle()` joins only the threads that can still report.
+- Register `close()` before `super().setUp()` when the shutdown of the backend posts a job. A `post()` after `close()` raises `RuntimeError`, and the shutdown runs before a cleanup that was registered earlier. Register `release()` after `super().setUp()`, so that a failed test leaves no hold when the shutdown runs.
+- Call `FakePopen.settle()` in `settle()`. It does not wait for the monitor of a running process, because that thread ends when the test ends the process. Do not join such a thread.
 - A fake answers on another thread. A backend then sees the same order of calls and reports as with the real player.
 - Do not set a timeout to decide a result. Wait for an `Event`, and fail with a message that names what did not happen.
 - Read `PlayerThread.errors` at the end of a test, and fail the test when it is not empty.

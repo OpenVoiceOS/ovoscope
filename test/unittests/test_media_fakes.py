@@ -244,51 +244,161 @@ class FakeProcessTest(unittest.TestCase):
         self.assertEqual([p.worker.is_alive() for p in (held, running)],
                          [False, False])
 
-    def test_settle_joins_the_ended_monitor_not_the_running_one(self):
-        ended, running = self.popen(["a"]), self.popen(["b"])
-        results = []
-        first = self.monitor(ended, results)
-        second = self.monitor(running, results)
-        ended.exit(0)
-        self.popen.settle()
-        self.assertEqual((first.is_alive(), second.is_alive()), (False, True))
-        self.assertEqual(results, [0])
+    def start_call(self, results, cmd=("player",)):
+        """A thread that calls Popen like the worker of a plugin."""
+        def call():
+            try:
+                results.append(self.popen(list(cmd)))
+            except Exception as error:
+                results.append(error)
 
-    def test_settle_joins_the_last_monitor_of_an_ended_process(self):
-        process = self.popen(["a"])
+        thread = self.popen.thread(target=call)
+        thread.start()
+        return thread
+
+    def test_start_hold_keeps_the_process_until_release(self):
+        self.popen.hold_next_start()
         results = []
-        thread = self.monitor(process, results)
+        thread = self.start_call(results)
+        self.assertTrue(self.popen.at_start_hold.wait(BOUND))
+        self.assertEqual((self.popen.processes, results), ([], []))
+        self.popen.release_start()
+        thread.join(BOUND)
+        self.assertEqual(len(self.popen.processes), 1)
+        self.assertEqual(results, self.popen.processes)
+
+    def test_call_after_a_held_one_is_not_held(self):
+        self.popen.hold_next_start()
+        held, free = [], []
+        first = self.start_call(held)
+        self.assertTrue(self.popen.at_start_hold.wait(BOUND))
+        second = self.start_call(free, ("second",))
+        second.join(BOUND)
+        self.assertEqual([p.cmd for p in free], [["second"]])
+        self.assertEqual(held, [])
+        self.popen.release_start()
+        first.join(BOUND)
+        self.assertEqual([p.cmd for p in self.popen.processes],
+                         [["second"], ["player"]])
+
+    def test_held_call_raises_fail_next_once_after_release(self):
+        self.popen.fail_next = FileNotFoundError("player")
+        self.popen.hold_next_start()
+        results = []
+        thread = self.start_call(results)
+        self.assertTrue(self.popen.at_start_hold.wait(BOUND))
+        self.assertIsNotNone(self.popen.fail_next)
+        self.popen.release_start()
+        thread.join(BOUND)
+        self.assertEqual([type(r) for r in results], [FileNotFoundError])
+        self.assertEqual((self.popen.fail_next, self.popen.processes), (None, []))
+        self.assertEqual(len([self.popen(["again"])]), 1)
+
+    def test_call_on_the_test_thread_with_an_armed_hold_raises(self):
+        self.popen.hold_next_start()
+        with self.assertRaises(AssertionError) as raised:
+            self.popen(["player"])
+        self.assertIn("on the test thread while a start hold is armed",
+                      str(raised.exception))
+        self.assertEqual(self.popen.processes, [])
+        results = []
+        thread = self.start_call(results)
+        self.assertTrue(self.popen.at_start_hold.wait(BOUND))
+        self.popen.release_start()
+        thread.join(BOUND)
+        self.assertEqual(len(results), 1)
+
+    def test_settle_ignores_the_monitor_of_a_running_process_and_a_failed_start(self):
+        running = self.popen(["a"])
+        monitor = self.monitor(running, [])
+        self.popen.fail_next = FileNotFoundError("player")
+        failed = []
+        self.start_call(failed)
+        self.popen.settle()
+        self.assertEqual([type(e) for e in failed], [FileNotFoundError])
+        self.assertTrue(monitor.is_alive())
+
+    def test_settle_after_a_release_waits_for_the_released_thread(self):
+        self.popen.hold_next_start()
+        done = []
+
+        def target():
+            done.append(self.popen(["player"]).pid)
+
+        thread = self.popen.thread(target=target)
+        thread.start()
+        self.assertTrue(self.popen.at_start_hold.wait(BOUND))
+        # the helper cannot take the lock before settle() waits for it
+        releaser = threading.Thread(target=self.release_under_lock, daemon=True)
+        with self.popen._cond:
+            releaser.start()
+            self.popen.settle()
+        self.assertEqual(done, [self.popen.processes[0].pid])
+        releaser.join(BOUND)
+
+    def release_under_lock(self):
+        with self.popen._cond:
+            self.popen.release_start()
+
+    def test_settle_ends_a_poll_style_monitor(self):
+        process = self.popen(["player"])
+        polled, again = [], threading.Event()
+
+        def target():
+            polled.append(process.poll())
+            again.wait(BOUND)
+            polled.append(process.poll())
+
+        thread = self.popen.thread(target=target)
+        thread.start()
+        self.popen.settle()
+        self.assertEqual((polled, thread.is_alive()), ([None], True))
         process.exit(0)
+        process.wait()
+        again.set()
         self.popen.settle()
-        self.assertFalse(thread.is_alive())
+        thread.join(BOUND)
+        self.assertEqual((polled, thread.is_alive()), ([None, 0], False))
 
-    def test_settle_raises_when_a_monitor_stays_held(self):
-        first, second = self.popen(["a"]), self.popen(["b"])
-        first.hold_watcher()
-        thread = self.monitor(first, [])
-        self.monitor(second, [])
-        first.exit(0)
-        self.assertTrue(first.at_hold.wait(BOUND))
+    def test_settle_names_a_thread_held_at_the_start(self):
+        self.popen.hold_next_start()
+        thread = self.start_call([])
+        self.assertTrue(self.popen.at_start_hold.wait(BOUND))
         with mock.patch.object(media_fakes, "TIMEOUT", 0.2):
             with self.assertRaises(AssertionError) as raised:
                 self.popen.settle()
-        self.assertIn(f"thread {thread.name} still runs", str(raised.exception))
+        self.assertIn(f"{thread.name} (held at the start)", str(raised.exception))
 
-    def test_settle_does_not_join_the_calling_thread(self):
+    def test_settle_names_a_watcher_held_at_the_exit(self):
         process = self.popen(["a"])
+        process.hold_watcher()
+        thread = self.monitor(process, [])
         process.exit(0)
-        errors = []
-
-        def settle_from_a_recorded_thread():
-            try:
+        self.assertTrue(process.at_hold.wait(BOUND))
+        with mock.patch.object(media_fakes, "TIMEOUT", 0.2):
+            with self.assertRaises(AssertionError) as raised:
                 self.popen.settle()
-            except BaseException as error:
-                errors.append(error)
+        self.assertIn(f"{thread.name} (held at the exit of process {process.pid})",
+                      str(raised.exception))
 
-        thread = self.popen.thread(target=settle_from_a_recorded_thread)
+    def test_a_thread_that_never_started_is_not_recorded(self):
+        self.popen.thread(target=lambda: None)
+        self.popen.settle()
+        self.assertEqual(self.popen.threads, [])
+
+    def test_patch_by_name_for_a_module_that_imports_the_names(self):
+        module = types.ModuleType("plugin")
+        module.Popen = subprocess.Popen
+        module.Thread = threading.Thread
+        for name, fake in (("Popen", self.popen), ("Thread", self.popen.thread)):
+            patcher = mock.patch.object(module, name, fake)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        process = module.Popen(["player"])
+        thread = module.Thread(target=lambda: None)
         thread.start()
-        thread.join(BOUND)
-        self.assertEqual((errors, thread.is_alive()), ([], False))
+        self.assertEqual((self.popen.processes, self.popen.threads),
+                         ([process], [thread]))
 
 
 class NoHangTest(unittest.TestCase):
@@ -301,6 +411,10 @@ class NoHangTest(unittest.TestCase):
         monitor.start()
         process.exit(0)
         self.assertTrue(process.at_hold.wait(BOUND))
+        popen.hold_next_start()
+        starter = popen.thread(target=lambda: popen(["held"]))
+        starter.start()
+        self.assertTrue(popen.at_start_hold.wait(BOUND))
         player = PlayerThread("no-hang-player")
         player.hold()
         player.post(lambda: None)
@@ -309,8 +423,10 @@ class NoHangTest(unittest.TestCase):
         popen.end_all()
         player.close()
         self.assertLess(time.monotonic() - start, BOUND)
-        self.assertEqual([monitor.is_alive(), process.worker.is_alive()],
-                         [False, False])
+        self.assertEqual([monitor.is_alive(), starter.is_alive(),
+                          process.worker.is_alive(),
+                          popen.processes[1].worker.is_alive()],
+                         [False] * 4)
         self.assertNotIn("no-hang-player", [t.name for t in threading.enumerate()])
 
 
@@ -408,8 +524,7 @@ class TestProcessBackend(MediaBackendConformanceHarness):
     CHECK_STOP_WHILE_PAUSED = True
     CHECK_FAILED_START_WHILE_PLAYING = True
     CHECK_REPLAY = True
-    # CHECK_STOP_BEFORE_START is off: the monitor thread starts the process,
-    # and FakePopen has no hook that holds that start.
+    CHECK_STOP_BEFORE_START = True
     # SUPPORTS_TRACK_ERROR keeps its default, True.
 
     def setUp(self):
@@ -445,6 +560,12 @@ class TestProcessBackend(MediaBackendConformanceHarness):
 
     def late_event_from(self, uri):
         self.popen.processes[0].release_watcher()
+
+    def hold_next_start(self):
+        self.popen.hold_next_start()
+
+    def release_start(self):
+        self.popen.release_start()
 
     def settle(self):
         self.popen.settle()
@@ -582,6 +703,8 @@ class TestCallbackBackend(MediaBackendConformanceHarness):
         # closes after the backend shutdown, which posts a stop
         self.addCleanup(self.player.thread.close)
         super().setUp()
+        # a failed test leaves no hold when the backend shuts down
+        self.addCleanup(self.player.thread.release)
 
     def assert_no_job_failed(self):
         self.assertEqual(self.player.thread.errors, [])
@@ -626,9 +749,7 @@ class TestDocs(unittest.TestCase):
         blocks = re.findall(r"```python\n(.*?)```", page.read_text(), re.S)
         self.assertEqual(len(blocks), 2)
         names = ("TestProcessBackend", "TestCallbackBackend")
-        skips = (["TestProcessBackend does not declare "
-                  "CHECK_STOP_BEFORE_START"], [])
-        for number, (code, name, skipped) in enumerate(zip(blocks, names, skips)):
+        for number, (code, name) in enumerate(zip(blocks, names)):
             with self.subTest(name):
                 module = types.ModuleType(f"docs_media_fakes_example_{number}")
                 patcher = mock.patch.dict(sys.modules,
@@ -638,6 +759,5 @@ class TestDocs(unittest.TestCase):
                 exec(code, module.__dict__)
                 result = run_case(getattr(module, name))
                 self.assertEqual((result.failures, result.errors), ([], []))
-                self.assertEqual([reason for _, reason in result.skipped],
-                                 skipped)
+                self.assertEqual(result.skipped, [])
                 self.assertGreaterEqual(result.testsRun, 12)

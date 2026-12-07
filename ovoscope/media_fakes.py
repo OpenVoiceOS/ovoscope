@@ -20,6 +20,7 @@ from unittest import mock
 from ovos_utils.log import LOG
 
 TIMEOUT = 5.0
+AT_START = "held at the start"
 
 
 def _join(thread: threading.Thread, what: str) -> None:
@@ -117,15 +118,14 @@ class FakeProcess:
     ``exit()``, ``terminate()`` and ``kill()`` only post the exit code, and a
     caller sees the exit through ``poll()`` or ``wait()``.
 
-    ``owner`` is the test thread. Its ``wait()`` has the bound ``TIMEOUT``.
-    A ``wait()`` on another thread is the monitor of the plugin: it has no
-    bound, because it ends when the test ends the process.
+    A ``wait()`` on the test thread has the bound ``TIMEOUT``. A ``wait()``
+    on another thread is the monitor of the plugin: it has no bound, because
+    it ends when the test ends the process.
     """
 
     _pids = itertools.count(1000)
 
-    def __init__(self, cmd: Any, kwargs: Dict[str, Any],
-                 owner: threading.Thread):
+    def __init__(self, cmd: Any, kwargs: Dict[str, Any], popen: "FakePopen"):
         self.pid = next(self._pids)
         self.cmd = cmd
         self.kwargs = kwargs
@@ -135,9 +135,8 @@ class FakeProcess:
         self.commanded = threading.Event()
         # set when a watcher stops at the hold, and it stays set
         self.at_hold = threading.Event()
-        self._owner = owner
-        self._lock = threading.Lock()
-        self._exited = threading.Condition()
+        self._popen = popen
+        self._cond = popen._cond
         self._codes: queue.Queue = queue.Queue()
         self._holding = False
         self._release = threading.Event()
@@ -151,16 +150,17 @@ class FakeProcess:
 
     def _run(self) -> None:
         code = self._codes.get()
-        with self._exited:
+        with self._cond:
             self.returncode = code
-            self._exited.notify_all()
+            self._cond.notify_all()
 
     def exit(self, code: int) -> None:
         """End the process with ``code``. The first call wins."""
-        with self._lock:
+        with self._cond:
             if self.commanded.is_set():
                 return
             self.commanded.set()
+            self._cond.notify_all()
         self._codes.put(code)
 
     def terminate(self) -> None:
@@ -173,8 +173,9 @@ class FakeProcess:
         self.signals.append(sig)
 
     def poll(self) -> Optional[int]:
-        with self._exited:
+        with self._cond:
             code = self.returncode
+            self._popen._note_wait(self, code is None)
         return self._seen_by_watcher(code)
 
     def wait(self, timeout: Optional[float] = None) -> int:
@@ -185,11 +186,13 @@ class FakeProcess:
         ``TIMEOUT``.
         """
         limit = timeout
-        if limit is None and threading.current_thread() is self._owner:
+        if limit is None and threading.current_thread() is self._popen._owner:
             limit = TIMEOUT
-        with self._exited:
-            exited = self._exited.wait_for(
+        with self._cond:
+            self._popen._note_wait(self, True)
+            exited = self._cond.wait_for(
                 lambda: self.returncode is not None, limit)
+            self._popen._note_wait(self, False)
             code = self.returncode
         if not exited:
             if timeout is None:
@@ -200,24 +203,54 @@ class FakeProcess:
 
     def hold_watcher(self) -> None:
         """Hold the first thread other than the test thread that sees the
-        exit, until ``release_watcher()``. It is the monitor of the plugin."""
+        exit through ``poll()`` or ``wait()``, until ``release_watcher()``."""
         self._holding = True
 
     def release_watcher(self) -> None:
         self._release.set()
 
     def _seen_by_watcher(self, code: Optional[int]) -> Optional[int]:
-        if code is None or threading.current_thread() is self._owner:
+        thread = threading.current_thread()
+        if code is None or thread is self._popen._owner:
             return code
-        with self._lock:
+        with self._cond:
             held = self._holding and not self.at_hold.is_set()
             if held:
                 self.at_hold.set()
-        if held and not self._release.wait(TIMEOUT):
-            raise AssertionError(
-                f"watcher of fake process {self.pid} was not released "
-                f"within {TIMEOUT}s")
+                self._popen._held[thread] = f"held at the exit of process {self.pid}"
+                self._cond.notify_all()
+        if held:
+            released = self._release.wait(TIMEOUT)
+            with self._cond:
+                del self._popen._held[thread]
+                self._cond.notify_all()
+            if not released:
+                raise AssertionError(
+                    f"watcher of fake process {self.pid} was not released "
+                    f"within {TIMEOUT}s")
         return code
+
+
+class _PopenThread(threading.Thread):
+    """A thread that tells its ``FakePopen`` when it starts and when it ends."""
+
+    def __init__(self, popen: "FakePopen", *args: Any, **kwargs: Any):
+        super().__init__(*args, **kwargs)
+        self._popen = popen
+        self.ended = False
+
+    def start(self) -> None:
+        with self._popen._cond:
+            self._popen.threads.append(self)
+        super().start()
+
+    def run(self) -> None:
+        try:
+            super().run()
+        finally:
+            with self._popen._cond:
+                self.ended = True
+                self._popen._cond.notify_all()
 
 
 class FakePopen:
@@ -228,25 +261,72 @@ class FakePopen:
 
     def __init__(self) -> None:
         self.processes: List[FakeProcess] = []
-        self.threads: List[threading.Thread] = []
+        # each thread that thread() made and that was started
+        self.threads: List[_PopenThread] = []
         # the next call raises it, once
         self.fail_next: Optional[BaseException] = None
+        # set when a thread waits at the hold of the next start
+        self.at_start_hold = threading.Event()
         self._owner = threading.current_thread()
+        self._cond = threading.Condition()
+        self._armed = False
+        self._released = False
+        # thread -> the running process that it waits for, or polled
+        self._waits: Dict[threading.Thread, FakeProcess] = {}
+        # thread -> where a hold keeps it
+        self._held: Dict[threading.Thread, str] = {}
 
     def __call__(self, cmd: Any, **kwargs: Any) -> FakeProcess:
-        if self.fail_next is not None:
-            error, self.fail_next = self.fail_next, None
-            raise error
-        process = FakeProcess(cmd, kwargs, self._owner)
-        self.processes.append(process)
-        return process
+        thread = threading.current_thread()
+        with self._cond:
+            if thread is self._owner:
+                if self._armed:
+                    raise AssertionError(
+                        "Popen was called on the test thread while a start "
+                        "hold is armed: the plugin starts its process on the "
+                        "thread of the caller, so no start can be held")
+            else:
+                self._waits.pop(thread, None)
+                if self._armed:
+                    self._hold_start(thread)
+            if self.fail_next is not None:
+                error, self.fail_next = self.fail_next, None
+                raise error
+            process = FakeProcess(cmd, kwargs, self)
+            self.processes.append(process)
+            return process
+
+    def _hold_start(self, thread: threading.Thread) -> None:
+        """Wait for ``release_start()``. Hold ``_cond``."""
+        self._armed = False
+        self._held[thread] = AT_START
+        self.at_start_hold.set()
+        self._cond.notify_all()
+        released = self._cond.wait_for(lambda: self._released, TIMEOUT)
+        del self._held[thread]
+        self._cond.notify_all()
+        if not released:
+            raise AssertionError(
+                f"the start of {thread.name} was not released within {TIMEOUT}s")
+
+    def hold_next_start(self) -> None:
+        """The next call on a thread other than the test thread waits for
+        ``release_start()``. The calls after it do not wait."""
+        with self._cond:
+            self._armed = True
+            self._released = False
+            self.at_start_hold.clear()
+
+    def release_start(self) -> None:
+        with self._cond:
+            self._armed = False
+            self._released = True
+            self._cond.notify_all()
 
     def thread(self, *args: Any, **kwargs: Any) -> threading.Thread:
-        """Stand-in for ``threading.Thread`` that records the thread."""
+        """Stand-in for ``threading.Thread``. It makes a daemon thread."""
         kwargs.setdefault("daemon", True)
-        thread = threading.Thread(*args, **kwargs)
-        self.threads.append(thread)
-        return thread
+        return _PopenThread(self, *args, **kwargs)
 
     def patch(self, module: types.ModuleType) -> Any:
         """Give ``module`` copies of ``subprocess`` and ``threading`` with
@@ -261,22 +341,48 @@ class FakePopen:
         return patcher
 
     def settle(self) -> None:
-        """Join each thread that can still report.
+        """Wait until each recorded thread, other than the caller, has ended
+        or waits for a running process.
 
-        The monitor of a running process waits for it, so it is not joined.
+        A thread waits for a running process when it is in ``wait()`` of
+        that process, or when its last call into the fakes was a ``poll()``
+        that returned ``None``. A held thread is not quiet.
         """
-        ended = self.threads[:-1]
-        if self.processes and not self.processes[-1].running:
-            ended = self.threads
-        for thread in ended:
-            if thread is not threading.current_thread():
-                _join(thread, "thread")
+        caller = threading.current_thread()
+
+        def busy() -> List[_PopenThread]:
+            return [t for t in self.threads if t is not caller and not t.ended
+                    and not (t in self._waits and self._waits[t].running)]
+
+        with self._cond:
+            if not self._cond.wait_for(lambda: not busy(), TIMEOUT):
+                raise AssertionError(
+                    f"threads still run after {TIMEOUT}s: " + ", ".join(
+                        f"{t.name} ({self._held.get(t, 'busy')})"
+                        for t in busy()))
 
     def end_all(self) -> None:
-        """Release each watcher, end each process, join every thread."""
+        """Release the start hold and each watcher, end each process, join
+        every thread."""
+        self.release_start()
+        with self._cond:
+            self._cond.wait_for(lambda: AT_START not in self._held.values(),
+                                TIMEOUT)
         for process in self.processes:
             process.release_watcher()
             process.exit(0)
         for thread in [p.worker for p in self.processes] + self.threads:
             if thread is not threading.current_thread():
                 _join(thread, "thread")
+
+    def _note_wait(self, process: FakeProcess, waits: bool) -> None:
+        """Record that the calling thread waits for ``process``, or that it
+        does not. The test thread is not recorded. Hold ``_cond``."""
+        thread = threading.current_thread()
+        if thread is self._owner:
+            return
+        if waits:
+            self._waits[thread] = process
+        else:
+            self._waits.pop(thread, None)
+        self._cond.notify_all()

@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.15.0a1](https://github.com/OpenVoiceOS/ovoscope/tree/1.15.0a1) (2026-12-07)
+
+[Full Changelog](https://github.com/OpenVoiceOS/ovoscope/compare/1.14.0a1...1.15.0a1)
+
+**Merged pull requests:**
+
+- feat\(media\): shared fake players for MediaBackend tests [\#254](https://github.com/OpenVoiceOS/ovoscope/pull/254) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
+
 ## [1.14.0a1](https://github.com/OpenVoiceOS/ovoscope/tree/1.14.0a1) (2026-12-07)
 
 [Full Changelog](https://github.com/OpenVoiceOS/ovoscope/compare/1.13.3a1...1.14.0a1)
@@ -373,10 +381,6 @@
 ## [1.6.10a1](https://github.com/OpenVoiceOS/ovoscope/tree/1.6.10a1) (2026-08-16)
 
 [Full Changelog](https://github.com/OpenVoiceOS/ovoscope/compare/1.6.9a1...1.6.10a1)
-
-**Merged pull requests:**
-
-- fix: harness duck/unduck emit spec audio-output topics [\#142](https://github.com/OpenVoiceOS/ovoscope/pull/142) ([JarbasAl](https://github.com/JarbasAl))
 
 ## [1.6.9a1](https://github.com/OpenVoiceOS/ovoscope/tree/1.6.9a1) (2026-08-15)
 

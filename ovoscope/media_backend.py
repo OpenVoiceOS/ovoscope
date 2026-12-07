@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import threading
 import unittest
-from typing import Any, Callable, ClassVar, Dict, List, Optional, Tuple
+from typing import Any, Callable, ClassVar, Dict, List, Optional, Set, Tuple
 
 from ovos_plugin_manager.templates.media import PlaybackEvent
 
@@ -57,6 +57,13 @@ class EventRecorder:
                 lambda: find() is not None or (abort is not None and abort()),
                 timeout)
             return find()
+
+
+def _late_stop_threads() -> Set[threading.Thread]:
+    """The live helper threads that the template starts to stop a late
+    start."""
+    return {t for t in threading.enumerate()
+            if t.name == "MediaBackend-late-stop"}
 
 
 class MediaBackendConformanceHarness(unittest.TestCase):
@@ -147,6 +154,7 @@ class MediaBackendConformanceHarness(unittest.TestCase):
     def setUp(self) -> None:
         if type(self) is MediaBackendConformanceHarness:
             self.skipTest("abstract harness: subclass it with a driver")
+        self._other_late_stops = _late_stop_threads()
         cond = threading.Condition()
         self.raw = EventRecorder(cond)
         self.recorder = EventRecorder(cond)
@@ -246,7 +254,7 @@ class MediaBackendConformanceHarness(unittest.TestCase):
         self.start(self.uri_a)
         mark = self.recorder.mark()
         self._stop(mark)
-        self._settle_stop()
+        self.settle()
         self._assert_only_stopped(self.recorder.since(mark))
 
     def test_stop_during_track_switch_reports_only_stopped(self):
@@ -294,15 +302,20 @@ class MediaBackendConformanceHarness(unittest.TestCase):
         self.settle()
         mark = self.recorder.mark()
         self.assertTrue(self._stop(mark), "stop() while paused: not True")
-        self._settle_stop()
+        self.settle()
         self._assert_only_stopped(self.recorder.since(mark))
 
     def _settle_stop(self) -> None:
-        """``settle()`` after the helper thread of the template, which stops
-        a start that came after ``stop()``, has ended."""
-        for thread in threading.enumerate():
-            if thread.name == "MediaBackend-late-stop":
-                thread.join(self.event_timeout)
+        """``settle()``, then wait for the helper threads that the template
+        started in this test to stop a late start, then ``settle()`` again.
+        The player can confirm the start while the first ``settle()`` waits,
+        so the helper can start there."""
+        self.settle()
+        for thread in _late_stop_threads() - self._other_late_stops:
+            thread.join(self.event_timeout)
+            if thread.is_alive():
+                self.fail(f"the late stop of the template did not end "
+                          f"within {self.event_timeout}s")
         self.settle()
 
     def _stop_held_start(self) -> bool:

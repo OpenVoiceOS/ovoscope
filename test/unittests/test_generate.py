@@ -328,3 +328,41 @@ class TestCli:
         with pytest.raises(SystemExit):
             self._run("--skill", SKILL_ID, "--checkout", str(tmp_path),
                       "--slot", "query")
+
+    @pytest.mark.parametrize("value", ["0", "-3"])
+    def test_max_per_intent_below_one_is_a_usage_error(self, value, capsys):
+        with pytest.raises(SystemExit) as exc:
+            self._run("--skill", SKILL_ID, "--max-per-intent", value)
+        assert exc.value.code == 2
+        assert f"must be at least 1, got {value}" in capsys.readouterr().err
+
+    def test_out_and_report_parent_directories_are_created(self, tmp_path):
+        _skill(tmp_path, {"greet.intent": "hello\n"})
+        out = tmp_path / "no" / "dir" / "rows.jsonl"
+        report = tmp_path / "other" / "report.json"
+        assert self._run("--skill", SKILL_ID, "--checkout", str(tmp_path),
+                         "--lang", "en-us", "--out", str(out),
+                         "--report", str(report)) == 0
+        assert json.loads(out.read_text().splitlines()[0])["utterance"] == "hello"
+        assert json.loads(report.read_text())["rows"] == 1
+
+    def test_non_utf8_locale_file_names_the_file(self, tmp_path, capsys):
+        _skill(tmp_path, {"greet.intent": "hello\n"})
+        bad = tmp_path / "locale" / "en-us" / "Bad.intent"
+        bad.write_bytes(b"ol\xe9\n")
+        with pytest.raises(SystemExit) as exc:
+            self._run("--skill", SKILL_ID, "--checkout", str(tmp_path),
+                      "--lang", "en-us")
+        assert exc.value.code == 1
+        assert ("ERROR: locale/en-us/Bad.intent: not UTF-8 text "
+                "(invalid continuation byte at byte 2)"
+                in capsys.readouterr().err)
+
+
+def test_only_language_tag_directories_are_languages(tmp_path):
+    _skill(tmp_path, {"greet.intent": "hello\n"}, lang="en-US")
+    _skill(tmp_path, {"greet.intent": "ola\n"}, lang="pt-PT")
+    _skill(tmp_path, {"x.intent": "junk\n"}, lang="__pycache__")
+    result = generate_rows(tmp_path, SKILL_ID)
+    assert sorted(result.intents) == ["en-US", "pt-PT"]
+    assert sorted({r.lang for r in result.rows}) == ["en-US", "pt-PT"]

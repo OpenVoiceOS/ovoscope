@@ -377,9 +377,19 @@ golden rows. Keep the two apart in reports.
 `--format intent-cases` never overwrites an existing case file without
 `--force`, since it may hold hand-written cases.
 
-Exit codes: 0 rows written; 2 no rows (no `.intent` templates for the
-languages, or every one skipped); 3 an output file exists and `--force` was
-not given.
+**Languages.** Without `--lang`, every directory under `locale/` whose name
+is a language tag is a language. A directory such as `__pycache__` is not.
+
+**Paths and options.** `--max-per-intent` takes an integer of at least 1;
+`argparse` refuses any other value with a usage error. `--out` and `--report`
+create their missing parent directories. A `.intent` file that is not UTF-8
+text stops the run with one `ERROR:` line that names the file, and nothing is
+written.
+
+Exit codes: 0 rows written; 1 a locale file that is not UTF-8 text, or another
+`ERROR:` line; 2 no rows (no `.intent` templates for the languages, or every
+one skipped) or a usage error; 3 an output file exists and `--force` was not
+given.
 
 ---
 

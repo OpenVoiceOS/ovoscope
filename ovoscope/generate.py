@@ -224,14 +224,19 @@ def find_locale_dir(checkout: Path) -> Optional[Path]:
     return min(found, key=lambda p: (len(p.parts), str(p)))
 
 
+class UnreadableLocaleFile(Exception):
+    """A locale file that is not UTF-8 text."""
+
+
 def _lang_dirs(locale_dir: Path, langs: Optional[Sequence[str]]
                ) -> List[Tuple[str, Path]]:
     """``(standardized lang, dir)`` for each requested language, or for
     every language the skill ships when ``langs`` is empty."""
-    from ovos_spec_tools import find_lang_dir, standardize_lang
+    from ovos_spec_tools import find_lang_dir, lang_distance, standardize_lang
     if not langs:
         return sorted((standardize_lang(p.name), p)
-                      for p in locale_dir.iterdir() if p.is_dir())
+                      for p in locale_dir.iterdir()
+                      if p.is_dir() and lang_distance(p.name, p.name) == 0)
     out = []
     for lang in langs:
         lang_dir = find_lang_dir(locale_dir, lang, max_distance=0)
@@ -387,7 +392,12 @@ def generate_rows(checkout: Path, skill_id: str,
             n_templates = 0
             for path in paths:
                 rel = path.relative_to(checkout).as_posix()
-                templates = read_resource_file(path)
+                try:
+                    templates = read_resource_file(path)
+                except UnicodeDecodeError as err:
+                    raise UnreadableLocaleFile(
+                        f"{rel}: not UTF-8 text ({err.reason} at byte "
+                        f"{err.start})") from err
                 slot_types = declared_slot_types(templates)
                 for template in templates:
                     n_templates += 1

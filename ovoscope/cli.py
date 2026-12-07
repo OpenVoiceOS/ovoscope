@@ -49,6 +49,17 @@ from typing import List, NoReturn, Optional
 # ---------------------------------------------------------------------------
 
 
+def _positive_int(text: str) -> int:
+    """argparse type: an integer of at least 1."""
+    try:
+        value = int(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"invalid int value: {text!r}")
+    if value < 1:
+        raise argparse.ArgumentTypeError(f"must be at least 1, got {value}")
+    return value
+
+
 def _die(message: str, code: int = 1) -> NoReturn:
     """Print *message* to stderr and exit with *code*."""
     print(f"ERROR: {message}", file=sys.stderr)
@@ -472,12 +483,13 @@ def cmd_generate(args: argparse.Namespace) -> int:
     generated``. Skipped templates and warnings go to stderr, and to
     ``--report`` as JSON. Exit 0 when rows were written, 2 when none were
     (no ``.intent`` templates for the languages, or every one skipped),
-    3 when an output file exists and ``--force`` was not given.
+    3 when an output file exists and ``--force`` was not given, 1 when a
+    locale file is not UTF-8 text.
     """
     from pathlib import Path
 
     from ovoscope.generate import (EXIT_EXISTS, EXIT_NOTHING_GENERATED,
-                                   generate_rows, write_golden_rows,
+                                   UnreadableLocaleFile, generate_rows, write_golden_rows,
                                    write_intent_cases)
 
     langs = [l for part in (args.lang or []) for l in part.split(",") if l]
@@ -493,9 +505,12 @@ def cmd_generate(args: argparse.Namespace) -> int:
             and not args.force:
         _die(f"{args.out} exists; pass --force to overwrite", EXIT_EXISTS)
 
-    result = generate_rows(Path(args.checkout), args.skill, langs=langs,
-                           max_per_intent=args.max_per_intent,
-                           slot_values=slot_values)
+    try:
+        result = generate_rows(Path(args.checkout), args.skill, langs=langs,
+                               max_per_intent=args.max_per_intent,
+                               slot_values=slot_values)
+    except UnreadableLocaleFile as exc:
+        _die(str(exc))
     for item in result.skipped:
         print(f"SKIPPED [{item.lang}] {item.intent} ({item.reason}): "
               f"{item.template!r} in {item.source_file}", file=sys.stderr)
@@ -504,6 +519,7 @@ def cmd_generate(args: argparse.Namespace) -> int:
               f"{item.template!r} in {item.source_file}; rows still "
               f"generated", file=sys.stderr)
     if args.report:
+        Path(args.report).parent.mkdir(parents=True, exist_ok=True)
         Path(args.report).write_text(
             json.dumps(result.report(), indent=2, ensure_ascii=False),
             encoding="utf-8")
@@ -524,6 +540,7 @@ def cmd_generate(args: argparse.Namespace) -> int:
         print(f"wrote {len(paths)} case file(s) under {args.out}",
               file=sys.stderr)
     elif args.out:
+        Path(args.out).parent.mkdir(parents=True, exist_ok=True)
         with open(args.out, "w", encoding="utf-8") as fh:
             write_golden_rows(result.rows, fh)
         print(f"wrote {args.out}", file=sys.stderr)
@@ -622,7 +639,7 @@ def _build_parser() -> argparse.ArgumentParser:
                        choices=("golden", "intent-cases"),
                        help="golden: golden_utterances*.jsonl rows (default). "
                             "intent-cases: <out>/<lang>/<Intent>.intent.test")
-    p_gen.add_argument("--max-per-intent", type=int, default=10,
+    p_gen.add_argument("--max-per-intent", type=_positive_int, default=10,
                        help="most rows per intent and language; templates "
                             "take turns (default: 10)")
     p_gen.add_argument("--slot", action="append", default=None,

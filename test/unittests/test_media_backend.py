@@ -469,7 +469,7 @@ MUTATIONS = {
 
 # Caught only when the flag is on: the failing checks with the flag on.
 FLAG_MUTATIONS = {
-    SilentStop: ("REQUIRE_STOPPED", {STOP, WHILE_PAUSED, BEFORE_START}),
+    SilentStop: ("REQUIRE_STOPPED", {STOP, SWITCH_STOP, WHILE_PAUSED, BEFORE_START}),
     PauseReportsResumed: ("REQUIRE_PAUSED", {"test_pause_resume_order"}),
     DroppedLateEvent: ("LATE_EVENT_IS_REPORTED",
                        {"test_late_event_carries_earlier_uri"}),

@@ -106,7 +106,7 @@ Each flag is a class attribute. The kind says why the flag exists:
 | `SUPPORTS_TRACK_ERROR` | `True` | capability | The player reports an error during a track. `False` skips `test_error_carries_uri`, and `fail_track()` is not needed. |
 | `LATE_EVENT_IS_REPORTED` | `False` | capability | The backend reports the late end event of an earlier track. `test_late_event_carries_earlier_uri` then fails when no end event arrives. A backend can drop that event itself, and that is correct. |
 | `REQUIRE_PAUSED` | `False` | capability | `test_pause_resume_order` fails when `PAUSED` or `RESUMED` is absent. The template calls these events optional. |
-| `REQUIRE_STOPPED` | `False` | rule that the template does not state | Each stop check waits for one `STOPPED` and fails when none arrives. |
+| `REQUIRE_STOPPED` | `False` | rule that the template does not state | After a `stop()` that returns `True`, each stop check waits for one `STOPPED` and fails when none arrives. |
 | `CHECK_FAILED_START_ORDER` | `False` | rule that the template does not state | Runs `test_failed_start_reports_no_track_start`. |
 | `CHECK_RESUME_NO_TRACK_START` | `False` | rule that the template does not state | Runs `test_pause_resume_reports_no_track_start`. |
 | `CHECK_STOP_WHILE_PAUSED` | `False` | rule that the template does not state | Runs `test_stop_while_paused_reports_only_stopped`. Needs pause. |

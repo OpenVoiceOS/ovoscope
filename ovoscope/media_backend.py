@@ -17,38 +17,25 @@ RecordedEvent = Tuple[PlaybackEvent, Dict[str, Any]]
 END_EVENTS = (PlaybackEvent.END_OF_MEDIA, PlaybackEvent.ERROR)
 
 
-class Mark(int):
-    """Index of the next event of a recorder. ``raw`` is the index of the
-    next report in the raw recorder that goes with it."""
-
-    raw: int = 0
-
-
 class EventRecorder:
     """Reporter for ``bind_event_reporter`` that keeps every call in order.
 
-    Recorders that share a ``cond`` wake each other's waiters. A recorder
-    with a ``raw`` recorder puts that recorder's position in its marks.
+    Recorders that share a ``cond`` wake each other's waiters.
     """
 
-    def __init__(self, cond: Optional[threading.Condition] = None,
-                 raw: Optional["EventRecorder"] = None):
+    def __init__(self, cond: Optional[threading.Condition] = None):
         self.events: List[RecordedEvent] = []
         self._cond = cond or threading.Condition()
-        self._raw = raw
 
     def __call__(self, event: PlaybackEvent, **data) -> None:
         with self._cond:
             self.events.append((event, data))
             self._cond.notify_all()
 
-    def mark(self) -> Mark:
+    def mark(self) -> int:
         """Index of the next event, to read the events of one step."""
         with self._cond:
-            mark = Mark(len(self.events))
-            if self._raw is not None:
-                mark.raw = self._raw.mark()
-            return mark
+            return len(self.events)
 
     def since(self, mark: int) -> List[RecordedEvent]:
         with self._cond:
@@ -162,7 +149,7 @@ class MediaBackendConformanceHarness(unittest.TestCase):
             self.skipTest("abstract harness: subclass it with a driver")
         cond = threading.Condition()
         self.raw = EventRecorder(cond)
-        self.recorder = EventRecorder(cond, self.raw)
+        self.recorder = EventRecorder(cond)
         self.backend = self.make_backend()
         self.backend.bind_event_reporter(self.recorder)
         self.addCleanup(self.backend.shutdown)
@@ -184,23 +171,20 @@ class MediaBackendConformanceHarness(unittest.TestCase):
     def _describe(self, events: List[RecordedEvent]) -> str:
         return "[" + ", ".join(f"{e.name} {d}" for e, d in events) + "]"
 
-    def _reported_without_uri(self, event: PlaybackEvent, mark: int) -> bool:
-        """The backend reported ``event`` with no uri, and the template
-        dropped it."""
-        if event not in END_EVENTS:
-            return False
-        raw_mark = mark.raw if isinstance(mark, Mark) else 0
-        return any(e is event and not d.get("uri")
-                   for e, d in self.raw.since(raw_mark))
+    def _reported_without_uri(self, event: PlaybackEvent) -> bool:
+        """The backend reported ``event`` with no uri in this test, and the
+        template dropped it."""
+        return event in END_EVENTS and any(
+            e is event and not d.get("uri") for e, d in self.raw.since(0))
 
     def wait_event(self, event: PlaybackEvent, mark: int) -> Dict[str, Any]:
         """Data of the first ``event`` after ``mark``; fail on timeout, or at
         once when the backend reported it with no uri."""
         found = self.recorder.wait_for(
             event, mark, self.event_timeout,
-            abort=lambda: self._reported_without_uri(event, mark))
+            abort=lambda: self._reported_without_uri(event))
         if found is None:
-            if self._reported_without_uri(event, mark):
+            if self._reported_without_uri(event):
                 self.fail(f"{type(self.backend).__name__} reported "
                           f"{event.name} without a uri; the template dropped it")
             self.fail(f"no {event.name} within {self.event_timeout}s; "
@@ -217,9 +201,13 @@ class MediaBackendConformanceHarness(unittest.TestCase):
         self.wait_ready()
         return mark
 
-    def _await_stopped(self, mark: int) -> None:
-        if self.REQUIRE_STOPPED:
+    def _stop(self, mark: int) -> bool:
+        """``stop()``; with ``REQUIRE_STOPPED``, a stop that took reports
+        ``STOPPED``."""
+        stopped = self.backend.stop()
+        if stopped and self.REQUIRE_STOPPED:
             self.wait_event(PlaybackEvent.STOPPED, mark)
+        return stopped
 
     # contract -----------------------------------------------------------
 
@@ -248,8 +236,7 @@ class MediaBackendConformanceHarness(unittest.TestCase):
         """report_track_end(): "stop() was called ...: reports STOPPED"."""
         self.start(self.uri_a)
         mark = self.recorder.mark()
-        self.backend.stop()
-        self._await_stopped(mark)
+        self._stop(mark)
         self.settle()
         self._assert_only_stopped(self.recorder.since(mark))
 
@@ -261,7 +248,7 @@ class MediaBackendConformanceHarness(unittest.TestCase):
         self.assertTrue(self.backend.load_track(self.uri_b))
         self.backend.play()
         mark = self.recorder.mark()
-        self.backend.stop()
+        self._stop(mark)
         self.settle()
         self._assert_stop_events(self.recorder.since(mark), self.uri_a)
 
@@ -274,9 +261,10 @@ class MediaBackendConformanceHarness(unittest.TestCase):
         self.assertTrue(self.backend.load_track(self.uri_a))
         self.backend.play()
         mark = self.recorder.mark()
-        self.backend.stop()
+        stopped = self.backend.stop()
         self.release_start()
-        self._await_stopped(mark)
+        if stopped and self.REQUIRE_STOPPED:
+            self.wait_event(PlaybackEvent.STOPPED, mark)
         self.settle()
         self._assert_stop_events(self.recorder.since(mark), None)
         mark = self.recorder.mark()
@@ -295,8 +283,7 @@ class MediaBackendConformanceHarness(unittest.TestCase):
         self.backend.pause()
         self.settle()
         mark = self.recorder.mark()
-        self.assertTrue(self.backend.stop(), "stop() while paused: not True")
-        self._await_stopped(mark)
+        self.assertTrue(self._stop(mark), "stop() while paused: not True")
         self.settle()
         self._assert_only_stopped(self.recorder.since(mark))
 

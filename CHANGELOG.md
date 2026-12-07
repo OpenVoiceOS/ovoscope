@@ -1,8 +1,8 @@
 # Changelog
 
-## [1.16.4a1](https://github.com/OpenVoiceOS/ovoscope/tree/1.16.4a1) (2026-12-07)
+## [1.16.4a2](https://github.com/OpenVoiceOS/ovoscope/tree/1.16.4a2) (2026-12-07)
 
-[Full Changelog](https://github.com/OpenVoiceOS/ovoscope/compare/1.16.3a1...1.16.4a1)
+[Full Changelog](https://github.com/OpenVoiceOS/ovoscope/compare/1.16.3a1...1.16.4a2)
 
 **Merged pull requests:**
 

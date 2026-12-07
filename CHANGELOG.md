@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.16.3a1](https://github.com/OpenVoiceOS/ovoscope/tree/1.16.3a1) (2026-12-07)
+
+[Full Changelog](https://github.com/OpenVoiceOS/ovoscope/compare/1.16.2a1...1.16.3a1)
+
+**Merged pull requests:**
+
+- fix: ovoscope generate reports a bad argument, path or locale file with a message [\#263](https://github.com/OpenVoiceOS/ovoscope/pull/263) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
+
 ## [1.16.2a1](https://github.com/OpenVoiceOS/ovoscope/tree/1.16.2a1) (2026-12-07)
 
 [Full Changelog](https://github.com/OpenVoiceOS/ovoscope/compare/1.16.1a1...1.16.2a1)
@@ -373,10 +381,6 @@
 ## [1.6.14a1](https://github.com/OpenVoiceOS/ovoscope/tree/1.6.14a1) (2026-09-01)
 
 [Full Changelog](https://github.com/OpenVoiceOS/ovoscope/compare/1.6.13a2...1.6.14a1)
-
-**Merged pull requests:**
-
-- fix: end capture on the utterance's terminal bus signals [\#150](https://github.com/OpenVoiceOS/ovoscope/pull/150) ([JarbasAl](https://github.com/JarbasAl))
 
 ## [1.6.13a2](https://github.com/OpenVoiceOS/ovoscope/tree/1.6.13a2) (2026-09-01)
 

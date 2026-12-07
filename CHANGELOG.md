@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.16.2a1](https://github.com/OpenVoiceOS/ovoscope/tree/1.16.2a1) (2026-12-07)
+
+[Full Changelog](https://github.com/OpenVoiceOS/ovoscope/compare/1.16.1a1...1.16.2a1)
+
+**Merged pull requests:**
+
+- fix: the media stop checks reject a late TRACK\_START [\#261](https://github.com/OpenVoiceOS/ovoscope/pull/261) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
+
 ## [1.16.1a1](https://github.com/OpenVoiceOS/ovoscope/tree/1.16.1a1) (2026-12-07)
 
 [Full Changelog](https://github.com/OpenVoiceOS/ovoscope/compare/1.16.0a1...1.16.1a1)

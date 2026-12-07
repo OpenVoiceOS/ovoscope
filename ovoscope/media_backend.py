@@ -151,6 +151,7 @@ class MediaBackendConformanceHarness(unittest.TestCase):
         self.raw = EventRecorder(cond)
         self.recorder = EventRecorder(cond)
         self.backend = self.make_backend()
+        self.addCleanup(self._assert_end_events_carry_uri)
         self.backend.bind_event_reporter(self.recorder)
         self.addCleanup(self.backend.shutdown)
         template_report = self.backend.report
@@ -171,20 +172,28 @@ class MediaBackendConformanceHarness(unittest.TestCase):
     def _describe(self, events: List[RecordedEvent]) -> str:
         return "[" + ", ".join(f"{e.name} {d}" for e, d in events) + "]"
 
-    def _reported_without_uri(self, event: PlaybackEvent) -> bool:
-        """The backend reported ``event`` with no uri in this test, and the
-        template dropped it."""
-        return event in END_EVENTS and any(
-            e is event and not d.get("uri") for e, d in self.raw.since(0))
+    def _reported_without_uri(self) -> List[str]:
+        """Names of the end events that the backend reported with no uri in
+        this test. The template dropped them."""
+        return [e.name for e, d in self.raw.since(0)
+                if e in END_EVENTS and not d.get("uri")]
+
+    def _assert_end_events_carry_uri(self) -> None:
+        """report(): "Plugins MUST attach the uri ... END_OF_MEDIA and
+        ERROR". Runs after each test, after the backend shutdown."""
+        self.assertEqual(
+            self._reported_without_uri(), [],
+            f"{type(self.backend).__name__} reported an end event without "
+            f"a uri; the template dropped it")
 
     def wait_event(self, event: PlaybackEvent, mark: int) -> Dict[str, Any]:
         """Data of the first ``event`` after ``mark``; fail on timeout, or at
         once when the backend reported it with no uri."""
         found = self.recorder.wait_for(
             event, mark, self.event_timeout,
-            abort=lambda: self._reported_without_uri(event))
+            abort=lambda: event.name in self._reported_without_uri())
         if found is None:
-            if self._reported_without_uri(event):
+            if event.name in self._reported_without_uri():
                 self.fail(f"{type(self.backend).__name__} reported "
                           f"{event.name} without a uri; the template dropped it")
             self.fail(f"no {event.name} within {self.event_timeout}s; "
@@ -261,7 +270,7 @@ class MediaBackendConformanceHarness(unittest.TestCase):
         self.assertTrue(self.backend.load_track(self.uri_a))
         self.backend.play()
         mark = self.recorder.mark()
-        stopped = self.backend.stop()
+        stopped = self._stop_held_start()
         self.release_start()
         if stopped and self.REQUIRE_STOPPED:
             self.wait_event(PlaybackEvent.STOPPED, mark)
@@ -286,6 +295,20 @@ class MediaBackendConformanceHarness(unittest.TestCase):
         self.assertTrue(self._stop(mark), "stop() while paused: not True")
         self.settle()
         self._assert_only_stopped(self.recorder.since(mark))
+
+    def _stop_held_start(self) -> bool:
+        """``stop()`` while the fake player holds the start. A ``stop()``
+        that waits for the held start fails the test."""
+        result: List[bool] = []
+        stopper = threading.Thread(
+            target=lambda: result.append(self.backend.stop()), daemon=True)
+        stopper.start()
+        stopper.join(self.event_timeout)
+        if not result:
+            self.release_start()
+            self.fail(f"stop() did not return within {self.event_timeout}s "
+                      f"while the fake player held the start")
+        return result[0]
 
     def _assert_only_stopped(self, events: List[RecordedEvent]) -> None:
         others = [e for e, _ in events if e is not PlaybackEvent.STOPPED]
@@ -368,9 +391,10 @@ class MediaBackendConformanceHarness(unittest.TestCase):
         self.assertEqual([d.get("uri") for e, d in events
                           if e is PlaybackEvent.END_OF_MEDIA
                           and d.get("uri") != self.uri_a], [], text)
-        self.assertEqual([e for e, d in events
-                          if e is PlaybackEvent.TRACK_START
-                          and d.get("uri") == self.uri_b], [], text)
+        if self.CHECK_FAILED_START_ORDER:
+            self.assertEqual([e for e, d in events
+                              if e is PlaybackEvent.TRACK_START
+                              and d.get("uri") == self.uri_b], [], text)
 
     def test_pause_resume_order(self):
         """PlaybackEvent: PAUSED and RESUMED are "observation-only and optional"."""

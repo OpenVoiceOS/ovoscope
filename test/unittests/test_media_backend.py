@@ -346,6 +346,95 @@ class StopBeforeStartLeaks(FakeBackend):
             self.report_track_end(uri=self.uri)
 
 
+class UrilessEndBeforeEnd(FakeBackend):
+    """A report with no uri that no check waits for."""
+
+    def on_eof(self):
+        self.report(PlaybackEvent.END_OF_MEDIA)
+        super().on_eof()
+
+
+class StopReportsUrilessEnd(FakeBackend):
+    """Not at shutdown, which stops the backend in every test."""
+
+    shut = False
+
+    def shutdown(self):
+        self.shut = True
+        super().shutdown()
+
+    def _stop(self):
+        if not self.shut:
+            self.report(PlaybackEvent.END_OF_MEDIA)
+        return super()._stop()
+
+
+class PauseReportsUrilessError(FakeBackend):
+    def pause(self):
+        self.report(PlaybackEvent.ERROR, error="pause failed")
+        super().pause()
+
+
+class SilentFalseStop(FakeBackend):
+    """stop() stops the player, reports nothing and returns False."""
+
+    def _stop(self):
+        self.held = self.playing = False
+        return False
+
+
+class EndAlsoReportsStopped(FakeBackend):
+    def on_eof(self):
+        super().on_eof()
+        self.report(PlaybackEvent.STOPPED, uri=self.uri)
+
+
+class StopWhilePausedAlsoEnds(StopWhilePausedDoesNothing):
+    def _stop(self):
+        if self.paused:
+            self.report(PlaybackEvent.END_OF_MEDIA, uri=self.uri)
+            self.paused = False
+        return FakeBackend._stop(self)
+
+
+class StopBeforeStartKeepsUri(FakeBackend):
+    """The end of the track after a stopped start names the stopped track."""
+
+    stale = None
+
+    def _stop(self):
+        if self.held:
+            self.stale = self.uri
+        return super()._stop()
+
+    def on_eof(self):
+        self.playing = False
+        self.report_track_end(uri=self.stale or self.uri)
+
+
+class FailedStartReportsStrayError(FakeBackend):
+    def start_failed(self):
+        super().start_failed()
+        self.report(PlaybackEvent.ERROR, error="stray", uri="file:///other.wav")
+
+
+class StopWaitsForStart(FakeBackend):
+    """stop() of a held start blocks until the start is released."""
+
+    def __init__(self, config=None, bus=None):
+        super().__init__(config, bus)
+        self.released = threading.Event()
+
+    def release_start(self):
+        self.released.set()
+        super().release_start()
+
+    def _stop(self):
+        if self.held:
+            self.released.wait()
+        return super()._stop()
+
+
 def conformance_case(backend_cls, **capabilities):
     attrs = dict(SUPPORTS_PAUSE=True, SUPPORTS_FAILED_START=True,
                  SUPPORTS_LATE_EVENT=True, CHECK_FAILED_START_ORDER=True,
@@ -465,6 +554,16 @@ MUTATIONS = {
     FailedStartNamesPlayingTrack: {FAILED_PLAYING},
     ReplayReportsOneEnd: {REPLAY},
     StopBeforeStartLeaks: {BEFORE_START},
+    UrilessEndBeforeEnd: {"test_end_of_media_carries_uri", REPLAY, BEFORE_START},
+    StopReportsUrilessEnd: {STOP, SWITCH_STOP, WHILE_PAUSED, BEFORE_START},
+    PauseReportsUrilessError: {"test_pause_resume_order",
+                               "test_pause_resume_reports_no_track_start",
+                               WHILE_PAUSED},
+    SilentFalseStop: {WHILE_PAUSED},
+    EndAlsoReportsStopped: {REPLAY},
+    StopWhilePausedAlsoEnds: {WHILE_PAUSED},
+    StopBeforeStartKeepsUri: {BEFORE_START},
+    FailedStartReportsStrayError: {FAILED_PLAYING},
 }
 
 # Caught only when the flag is on: the failing checks with the flag on.
@@ -503,6 +602,36 @@ class TestMediaBackendConformance(unittest.TestCase):
         self.assertEqual(failed, {"test_error_carries_uri"})
         self.assertIn("ErrorWithoutUri reported ERROR without a uri; "
                       "the template dropped it", result.failures[0][1])
+
+    def test_uriless_end_fails_the_test_that_no_wait_covers(self):
+        result, failed, _ = run_case_tests(conformance_case(StopReportsUrilessEnd),
+                                           [STOP])
+        self.assertEqual(failed, {STOP})
+        self.assertIn("StopReportsUrilessEnd reported an end event without a "
+                      "uri; the template dropped it", result.failures[0][1])
+
+    def test_track_start_of_failed_start_needs_the_order_flag(self):
+        for order, expected in ((True, {FAILED_PLAYING}), (False, set())):
+            with self.subTest(CHECK_FAILED_START_ORDER=order):
+                _, failed, _ = run_case_tests(
+                    conformance_case(TrackStartBeforeError,
+                                     CHECK_FAILED_START_ORDER=order),
+                    [FAILED_PLAYING])
+                self.assertEqual(failed, expected)
+
+    def test_stop_that_waits_for_held_start_fails_and_returns(self):
+        case = conformance_case(StopWaitsForStart)
+        test = case(BEFORE_START)
+        results = []
+        # on a thread: a harness that waits for stop() must not hang this run
+        runner = threading.Thread(daemon=True, target=lambda: results.append(
+            unittest.TextTestRunner(stream=io.StringIO()).run(test)))
+        runner.start()
+        runner.join(5)
+        self.assertTrue(results, "the check did not return")
+        self.assertIn("stop() did not return within 0.3s while the fake "
+                      "player held the start", results[0].failures[0][1])
+        self.assertFalse(test.backend.held)
 
     def test_stop_during_switch_allows_end_of_first_track_only(self):
         for backend_cls, passes in ((StopSwitchReportsEndOfFirst, True),

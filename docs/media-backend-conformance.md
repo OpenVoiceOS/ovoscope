@@ -72,7 +72,7 @@ class TestToyBackend(MediaBackendConformanceHarness):
 
 The test `test_docs_example_passes` in `test/unittests/test_media_backend.py` runs this example.
 
-`pytest` collects only the subclasses. The base class sets `__test__ = False`, and each subclass gets `__test__ = True`.
+`pytest` collects only the subclasses. The base class sets `__test__ = False`, and each subclass that has a `make_backend()` gets `__test__ = True`.
 
 ## Driver
 
@@ -112,7 +112,7 @@ Each flag is a class attribute. The kind says why the flag exists:
 | `CHECK_STOP_WHILE_PAUSED` | `False` | rule that the template does not state | Runs `test_stop_while_paused_reports_only_stopped`. Needs pause. |
 | `CHECK_STOP_BEFORE_START` | `False` | rule that the template does not state | Runs `test_stop_before_track_start_reports_only_stopped`. Needs `hold_next_start()` and `release_start()`. |
 | `CHECK_REPLAY` | `False` | rule that the template does not state | Runs `test_replay_reports_each_end`. |
-| `CHECK_FAILED_START_WHILE_PLAYING` | `False` | MUST, off until every plugin passes | Runs `test_failed_start_while_playing_names_new_track`. Needs `fail_next_start()`. The `ERROR` of the failed start must carry the uri of the new track. |
+| `CHECK_FAILED_START_WHILE_PLAYING` | `False` | MUST, off until every plugin passes | Runs `test_failed_start_while_playing_names_new_track`. Needs `fail_next_start()`. The `ERROR` of the failed start must carry the uri of the new track. With `CHECK_FAILED_START_ORDER`, the check also fails on a `TRACK_START` of the new track, which is a rule that the template does not state. |
 | `event_timeout` | `5.0` | not a rule | Seconds to wait for an expected event. |
 | `uri_a`, `uri_b` | `file:///ovoscope/track_a.wav`, `file:///ovoscope/track_b.wav` | not a rule | The two tracks that the tests load. |
 
@@ -122,7 +122,7 @@ A driver that defines only `make_backend()`, `finish_track()` and `fail_track()`
 
 A plugin subclass is collected by `pytest` when it defines `make_backend()` itself or inherits it from a base class other than the harness. A base class without `make_backend()` is not collected.
 
-The harness does not sleep. It waits for an expected event up to `event_timeout` seconds. When the event does not come, the failure message lists every recorded event with its data. When the backend reports `END_OF_MEDIA` or `ERROR` with no uri, the template drops the report, and the check fails at once with a message that names the event.
+The harness does not sleep. It waits for an expected event up to `event_timeout` seconds. When the event does not come, the failure message lists every recorded event with its data. When the backend reports `END_OF_MEDIA` or `ERROR` with no uri, the template drops the report. Each test then fails, also a test that does not wait for that event: the harness reads every `report()` call after the test and after the shutdown of the backend. A check that waits for the dropped event fails at once, with a message that names the event.
 
 ### Members for your own tests
 
@@ -146,13 +146,13 @@ An override of `setUp()` must call `super().setUp()` first. That call makes the 
 
 **Settle.** When the backend starts a thread for each track, `settle()` must wait until each thread that can still report has reported. A thread of a track that still plays does not end, so do not join it. Wait for a condition instead, for example the state flag that the thread sets before it reports. A backend that reports on the caller's thread needs no `settle()`.
 
-**Held starts.** A fake that waits for `release_start()` blocks a thread. When a test fails, the fake must release the held thread before the backend shuts down. Register that release with `self.addCleanup()` after `super().setUp()`. The harness registers `backend.shutdown` in `setUp()`, and cleanups run in reverse order, so the later release runs first.
+**Held starts.** `hold_next_start()` holds the start inside the fake player, at a point where `stop()` still returns: the check calls `stop()` while the start is held, and it fails when `stop()` does not return within `event_timeout`. A fake that waits for `release_start()` blocks a thread. When a test fails, the fake must release the held thread before the backend shuts down. Register that release with `self.addCleanup()` after `super().setUp()`. The harness registers `backend.shutdown` in `setUp()`, and cleanups run in reverse order, so the later release runs first.
 
 **Late events.** `late_event_from(uri)` makes the fake player send the event that a real player sends late, for example the end callback of the old track. A player that never sends an end event twice for one track has no late event. Do not declare `SUPPORTS_LATE_EVENT` for it, and do not make the fake send an event that the real player never sends.
 
 ## Contract
 
-Each test quotes the template clause that it checks in its docstring. The clauses are in `ovos_plugin_manager/templates/media.py`. The template says "Plugins MUST attach the `uri` of the track the event belongs to when reporting `PlaybackEvent.END_OF_MEDIA` and `PlaybackEvent.ERROR`", and so a backend that reports either one with no uri fails.
+Each test quotes the template clause that it checks in its docstring. The clauses are in `ovos_plugin_manager/templates/media.py`. The template says "Plugins MUST attach the `uri` of the track the event belongs to when reporting `PlaybackEvent.END_OF_MEDIA` and `PlaybackEvent.ERROR`", and so a backend that reports either one with no uri fails each test in which it does so.
 
 | Rule | Template clause | Test |
 |---|---|---|
@@ -164,7 +164,7 @@ Each test quotes the template clause that it checks in its docstring. The clause
 | A `stop()` while paused returns `True` and reports only `STOPPED`. Opt-in. | `MediaBackend.report_track_end`, as above | `test_stop_while_paused_reports_only_stopped` |
 | A failed start reports `ERROR` with the uri. A `load_track()` that returns `False` reports nothing. | `MediaBackend.report`, and `MediaBackend.load_track`: "Reports nothing" | `test_failed_start_error_carries_uri` |
 | A failed start reports no `TRACK_START`. Opt-in. | None. The template does not give an order for a failed start. | `test_failed_start_reports_no_track_start` |
-| A failed start while another track plays: each `ERROR` names the new or the playing track, one names the new track, each `END_OF_MEDIA` names the playing track, and no `TRACK_START` names the new track. Opt-in. | `MediaBackend.report`: "Plugins MUST attach the `uri` of the track the event belongs to" | `test_failed_start_while_playing_names_new_track` |
+| A failed start while another track plays: each `ERROR` names the new or the playing track, one names the new track, and each `END_OF_MEDIA` names the playing track. Opt-in. With `CHECK_FAILED_START_ORDER`, no `TRACK_START` names the new track; the template does not state that part. | `MediaBackend.report`: "Plugins MUST attach the `uri` of the track the event belongs to" | `test_failed_start_while_playing_names_new_track` |
 | When `pause()` then `resume()` reports `PAUSED` and `RESUMED`, `PAUSED` comes first. | `PlaybackEvent`: "PAUSED and RESUMED are observation-only and optional" | `test_pause_resume_order` |
 | `pause()` then `resume()` reports no `TRACK_START`. Opt-in. | None. The template does not state it. | `test_pause_resume_reports_no_track_start` |
 | During a switch to a second track, an `END_OF_MEDIA` or `ERROR` names the first track. | `MediaBackend.report`: the uri lets the daemon "detect and drop a stale event" | `test_switch_end_events_name_first_track` |
@@ -183,6 +183,8 @@ The harness does not check these rules:
 - A `_stop()` that returns `False`.
 - A `uri` on `TRACK_START`, `STOPPED`, `PAUSED` or `RESUMED`.
 - `TRACK_START` once for each track.
+- An end event for the first track during a switch: `test_switch_end_events_name_first_track` passes when the backend reports none.
+- A report through a `report` method that the backend bound before `setUp()`: the harness does not see it in `self.raw`.
 - An event that comes after `settle()` returns, when the driver does not override `settle()`.
 
 ## See also

@@ -246,7 +246,7 @@ class MediaBackendConformanceHarness(unittest.TestCase):
         self.start(self.uri_a)
         mark = self.recorder.mark()
         self._stop(mark)
-        self.settle()
+        self._settle_stop()
         self._assert_only_stopped(self.recorder.since(mark))
 
     def test_stop_during_track_switch_reports_only_stopped(self):
@@ -258,12 +258,13 @@ class MediaBackendConformanceHarness(unittest.TestCase):
         self.backend.play()
         mark = self.recorder.mark()
         self._stop(mark)
-        self.settle()
+        self._settle_stop()
         self._assert_stop_events(self.recorder.since(mark), self.uri_a)
 
     def test_stop_before_track_start_reports_only_stopped(self):
         """Opt-in: a stop() before the TRACK_START does not leak into the
-        next track. report_track_end(): "stop() was called ...: reports
+        next track. stop(): the first TRACK_START after it is "not
+        forwarded"; report_track_end(): "stop() was called ...: reports
         STOPPED"."""
         self._require("CHECK_STOP_BEFORE_START")
         self.hold_next_start()
@@ -274,7 +275,7 @@ class MediaBackendConformanceHarness(unittest.TestCase):
         self.release_start()
         if stopped and self.REQUIRE_STOPPED:
             self.wait_event(PlaybackEvent.STOPPED, mark)
-        self.settle()
+        self._settle_stop()
         self._assert_stop_events(self.recorder.since(mark), None)
         mark = self.recorder.mark()
         self.start(self.uri_b)
@@ -293,8 +294,16 @@ class MediaBackendConformanceHarness(unittest.TestCase):
         self.settle()
         mark = self.recorder.mark()
         self.assertTrue(self._stop(mark), "stop() while paused: not True")
-        self.settle()
+        self._settle_stop()
         self._assert_only_stopped(self.recorder.since(mark))
+
+    def _settle_stop(self) -> None:
+        """``settle()`` after the helper thread of the template, which stops
+        a start that came after ``stop()``, has ended."""
+        for thread in threading.enumerate():
+            if thread.name == "MediaBackend-late-stop":
+                thread.join(self.event_timeout)
+        self.settle()
 
     def _stop_held_start(self) -> bool:
         """``stop()`` while the fake player holds the start. A ``stop()``

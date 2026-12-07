@@ -16,7 +16,7 @@ import pytest
 try:
     from ovos_plugin_manager.templates.media import AudioPlayerBackend, PlaybackEvent
 except ImportError:
-    pytest.skip("ovoscope.media_backend needs ovos-plugin-manager>=3.1.1a1",
+    pytest.skip("ovoscope.media_backend needs ovos-plugin-manager>=3.2.4a1",
                 allow_module_level=True)
 
 from ovoscope import media_backend
@@ -182,6 +182,48 @@ class SerializedStart(FakeBackend):
         self.playing = False
         self.report(PlaybackEvent.STOPPED, uri=self.uri)
         return True
+
+
+class LateStartAfterSwitchStop(FakeBackend):
+    """The player confirms the start of a switched track while ``stop()``
+    runs. The template then calls ``_stop`` a second time from its helper
+    thread, and this second ``_stop`` reports after ``gate`` opens."""
+
+    ends_as_natural_end = False
+    delay = 0.05
+
+    def __init__(self, config=None, bus=None):
+        super().__init__(config, bus)
+        self.unconfirmed = False
+        self.second_stop = False
+        self.gate = threading.Event()
+
+    def play(self):
+        if not self.playing:
+            return super().play()
+        self.unconfirmed = True
+
+    def _stop(self):
+        if self.unconfirmed:
+            self.unconfirmed = False
+            self.second_stop = True
+            threading.Timer(self.delay, self.gate.set).start()
+            stopped = super()._stop()
+            self.playing = True
+            self.report(PlaybackEvent.TRACK_START, uri=self.uri)
+            return stopped
+        if self.second_stop:
+            self.second_stop = False
+            self.gate.wait(5)
+            if self.ends_as_natural_end:
+                self.playing = False
+                self.report(PlaybackEvent.END_OF_MEDIA, uri=self.uri)
+                return True
+        return super()._stop()
+
+
+class LateStartEndsAsNaturalEnd(LateStartAfterSwitchStop):
+    ends_as_natural_end = True
 
 
 class ErrorNotString(FakeBackend):
@@ -789,6 +831,15 @@ class TestMediaBackendConformance(unittest.TestCase):
         self.assertTrue(result.wasSuccessful())
         names = [e.name for e, _ in test.recorder.events]
         self.assertEqual(names, ["TRACK_START", "STOPPED"])
+
+    def test_stop_check_waits_for_the_late_stop(self):
+        for backend_cls, expected in ((LateStartAfterSwitchStop, set()),
+                                      (LateStartEndsAsNaturalEnd, {SWITCH_STOP})):
+            with self.subTest(backend_cls.__name__):
+                _, failed, skipped = run_case_tests(
+                    conformance_case(backend_cls), [SWITCH_STOP])
+                self.assertEqual(failed, expected)
+                self.assertEqual(skipped, {})
 
     def test_pause_defaults_to_can_pause(self):
         class NoPause(FakeBackend):

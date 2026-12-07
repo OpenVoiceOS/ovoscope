@@ -34,7 +34,9 @@ dependencies = [
     # naming it here makes the import honest rather than transitive. The floor
     # is the first release carrying the OVOS-FALLBACK-1 renames, without which
     # the default keep-src topics expand to themselves and the rule is vacuous.
-    "ovos-spec-tools>=1.12.0a1",
+    # `ovoscope generate` fills a typed slot from REGISTERED_TYPES, which has
+    # `location`, `language` and `timezone` from 1.13.0a1.
+    "ovos-spec-tools>=1.13.0a1",
     # ovoscope ships a pytest plugin (pytest11 entry point) -> pytest is a runtime
     # dependency. >=8 is required: the pytest_pycollect_makemodule hook dropped the
     # 'path' argument in pytest 8.

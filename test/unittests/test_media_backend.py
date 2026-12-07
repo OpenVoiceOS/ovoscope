@@ -191,7 +191,7 @@ class LateConfirmOnPlayerThread(FakeBackend):
     helper thread during ``settle()``. The second ``_stop``, on the helper,
     waits for ``gate``."""
 
-    ends_as_natural_end = False
+    late_end = None  # the end event that the second _stop reports
 
     def __init__(self, config=None, bus=None):
         super().__init__(config, bus)
@@ -226,11 +226,11 @@ class LateConfirmOnPlayerThread(FakeBackend):
         if self.late:
             self.late = False
             self.gate.wait(5)
-            if self.ends_as_natural_end:
-                self.playing = False
-                self.report(PlaybackEvent.END_OF_MEDIA, uri=self.uri)
-                return True
-            return super()._stop()
+            if self.late_end is None:
+                return super()._stop()
+            self.playing = False
+            self.report(self.late_end, uri=self.uri)
+            return True
         switching = self.unconfirmed
         self.unconfirmed = False
         self.start_pending = self.held
@@ -246,7 +246,11 @@ class LateConfirmOnPlayerThread(FakeBackend):
 
 
 class LateConfirmEndsAsNaturalEnd(LateConfirmOnPlayerThread):
-    ends_as_natural_end = True
+    late_end = PlaybackEvent.END_OF_MEDIA
+
+
+class LateConfirmEndsAsError(LateConfirmOnPlayerThread):
+    late_end = PlaybackEvent.ERROR
 
 
 def drain_and_open_gate(self):
@@ -867,7 +871,8 @@ class TestMediaBackendConformance(unittest.TestCase):
     def test_stop_checks_wait_for_a_helper_that_starts_during_settle(self):
         for check in (SWITCH_STOP, BEFORE_START):
             for backend_cls, expected in ((LateConfirmOnPlayerThread, set()),
-                                          (LateConfirmEndsAsNaturalEnd, {check})):
+                                          (LateConfirmEndsAsNaturalEnd, {check}),
+                                          (LateConfirmEndsAsError, {check})):
                 with self.subTest(f"{check} {backend_cls.__name__}"):
                     _, failed, skipped = run_case_tests(
                         conformance_case(backend_cls,

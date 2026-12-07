@@ -2,7 +2,7 @@
 
 `MediaBackendConformanceHarness` (`ovoscope.media_backend`) checks the events that a MediaBackend v2 plugin reports. The plugin calls `report(PlaybackEvent, **data)`, and the harness compares each call with the rules in `ovos_plugin_manager.templates.media`. The harness runs the backend alone, with the plugin's own fake player. It needs no daemon and no bus.
 
-The harness needs `ovos-plugin-manager>=3.1.1a1`, the first version that drops an `END_OF_MEDIA` or `ERROR` report with no uri. Install it with the `media` extra.
+The harness needs `ovos-plugin-manager>=3.2.4a1`. That version drops an `END_OF_MEDIA` or `ERROR` report with no uri, and does not forward the `TRACK_START` of a play that `stop()` ended before the start. Install it with the `media` extra.
 
 For the `ovos-media` player daemon, see [media-testing.md](media-testing.md).
 
@@ -96,6 +96,7 @@ Each flag is a class attribute. The kind says why the flag exists:
 
 - `capability`: the plugin has the feature or not. The flag stays.
 - `MUST, off until every plugin passes`: the template states a MUST, and a plugin that does not pass it yet can keep the check off. The flag is temporary.
+- `rule that the template states`: the template states and enforces the rule. A plugin can keep the check off until its fake player can drive it.
 - `rule that the template does not state`: a rule of the harness, for plugins that choose to follow it.
 
 | Flag | Default | Kind | Effect |
@@ -110,7 +111,7 @@ Each flag is a class attribute. The kind says why the flag exists:
 | `CHECK_FAILED_START_ORDER` | `False` | rule that the template does not state | Runs `test_failed_start_reports_no_track_start`. |
 | `CHECK_RESUME_NO_TRACK_START` | `False` | rule that the template does not state | Runs `test_pause_resume_reports_no_track_start`. |
 | `CHECK_STOP_WHILE_PAUSED` | `False` | rule that the template does not state | Runs `test_stop_while_paused_reports_only_stopped`. Needs pause. |
-| `CHECK_STOP_BEFORE_START` | `False` | rule that the template does not state | Runs `test_stop_before_track_start_reports_only_stopped`. Needs `hold_next_start()` and `release_start()`. |
+| `CHECK_STOP_BEFORE_START` | `False` | rule that the template states | Runs `test_stop_before_track_start_reports_only_stopped`. Needs `hold_next_start()` and `release_start()`. |
 | `CHECK_REPLAY` | `False` | rule that the template does not state | Runs `test_replay_reports_each_end`. |
 | `CHECK_FAILED_START_WHILE_PLAYING` | `False` | MUST, off until every plugin passes | Runs `test_failed_start_while_playing_names_new_track`. Needs `fail_next_start()`. The `ERROR` of the failed start must carry the uri of the new track. With `CHECK_FAILED_START_ORDER`, the check also fails on a `TRACK_START` of the new track, which is a rule that the template does not state. |
 | `event_timeout` | `5.0` | not a rule | Seconds to wait for an expected event. |
@@ -160,7 +161,7 @@ Each test quotes the template clause that it checks in its docstring. The clause
 | `ERROR` carries the uri, and `error` is a string. | `MediaBackend.report`, and `PlaybackEvent.ERROR`: "its value is always a string" | `test_error_carries_uri` |
 | After `stop()`, the only event is `STOPPED`. | `MediaBackend.report_track_end`: "stop() was called since the last report: reports STOPPED" | `test_stop_reports_only_stopped` |
 | A `stop()` while the next track starts reports only `STOPPED`. A `TRACK_START` of the next track is allowed when a `STOPPED` follows it. An end event that names the replaced track is allowed. | `MediaBackend.report_track_end`, as above | `test_stop_during_track_switch_reports_only_stopped` |
-| A `stop()` before the next track started reports only `STOPPED`, and the end of the track that starts later is `END_OF_MEDIA` with its own uri. Opt-in. | `MediaBackend.report_track_end`, as above | `test_stop_before_track_start_reports_only_stopped` |
+| A `stop()` before the next track started reports only `STOPPED`, and the end of the track that starts later is `END_OF_MEDIA` with its own uri. Opt-in. | `MediaBackend.stop`: "the first `TRACK_START` that arrives before the next `load_track()` or `play()` call and within 30 seconds is not forwarded"; `MediaBackend.report_track_end`, as above | `test_stop_before_track_start_reports_only_stopped` |
 | A `stop()` while paused returns `True` and reports only `STOPPED`. Opt-in. | `MediaBackend.report_track_end`, as above | `test_stop_while_paused_reports_only_stopped` |
 | A failed start reports `ERROR` with the uri. A `load_track()` that returns `False` reports nothing. | `MediaBackend.report`, and `MediaBackend.load_track`: "Reports nothing" | `test_failed_start_error_carries_uri` |
 | A failed start reports no `TRACK_START`. Opt-in. | None. The template does not give an order for a failed start. | `test_failed_start_reports_no_track_start` |
@@ -171,7 +172,9 @@ Each test quotes the template clause that it checks in its docstring. The clause
 | A late end event of an earlier track carries the uri of that track. | `MediaBackend.report`: "a late callback from a previous track's watcher thread" | `test_late_event_carries_earlier_uri` |
 | A replay of the same uri reports two `TRACK_START` and two `END_OF_MEDIA`, and no `ERROR` or `STOPPED`. Opt-in. | None. The template does not state it. | `test_replay_reports_each_end` |
 
-A `TRACK_START` reported after `stop()` clears the stop flag of the template (`MediaBackend.report`). Then `report_track_end` reports `END_OF_MEDIA`, not `STOPPED`. Thus a backend whose start can report after `stop()` must report `STOPPED` itself.
+The template does not forward the first `TRACK_START` that follows a `stop()` of a play whose start it did not see. It calls `_stop()` again on a daemon thread named `MediaBackend-late-stop`, and the end of that play reports `STOPPED`. A play that reported `TRACK_START` before `stop()` has nothing pending, so a later `TRACK_START` is forwarded. The harness waits for each live `MediaBackend-late-stop` thread, up to `event_timeout` seconds, before a stop check reads the events. A plugin test does not wait for it.
+
+Because the template hides the late `TRACK_START` of an unconfirmed play, the harness has no mutation test for it.
 
 ### Not checked
 

@@ -481,15 +481,18 @@ def cmd_generate(args: argparse.Namespace) -> int:
     format, or with ``--format intent-cases`` to ``<out>/<lang>/
     <Intent>.intent.test`` files. Every row is marked ``source:
     generated``. Skipped templates and warnings go to stderr, and to
-    ``--report`` as JSON. Exit 0 when rows were written, 2 when none were
-    (no ``.intent`` templates for the languages, or every one skipped),
-    3 when an output file exists and ``--force`` was not given, 1 when a
-    locale file is not UTF-8 text.
+    ``--report`` as JSON. A language given twice is read once. A requested
+    language with no locale directory, and a checkout with no ``locale/``,
+    each give a ``WARNING:`` line. Exit 0 when rows were written, 2 when
+    none were, 3 when an output file exists and ``--force`` was not given,
+    1 when the checkout is not a directory, a locale file is not UTF-8
+    text, or an output path cannot be written.
     """
     from pathlib import Path
 
     from ovoscope.generate import (EXIT_EXISTS, EXIT_NOTHING_GENERATED,
-                                   UnreadableLocaleFile, generate_rows, write_golden_rows,
+                                   UnreadableLocaleFile, find_locale_dir,
+                                   generate_rows, write_golden_rows,
                                    write_intent_cases)
 
     langs = [l for part in (args.lang or []) for l in part.split(",") if l]
@@ -501,6 +504,8 @@ def cmd_generate(args: argparse.Namespace) -> int:
         slot_values.setdefault(name.strip(), []).append(value.strip())
     if args.format == "intent-cases" and not args.out:
         _die("--format intent-cases needs --out <cases dir>")
+    if not Path(args.checkout).is_dir():
+        _die(f"checkout not found: {args.checkout}")
     if args.format == "golden" and args.out and Path(args.out).exists() \
             and not args.force:
         _die(f"{args.out} exists; pass --force to overwrite", EXIT_EXISTS)
@@ -511,6 +516,13 @@ def cmd_generate(args: argparse.Namespace) -> int:
                                slot_values=slot_values)
     except UnreadableLocaleFile as exc:
         _die(str(exc))
+    if find_locale_dir(Path(args.checkout)) is None:
+        print(f"WARNING: no locale directory in {args.checkout}",
+              file=sys.stderr)
+    else:
+        for lang in result.missing_langs:
+            print(f"WARNING: no locale directory for {lang} in "
+                  f"{args.checkout}", file=sys.stderr)
     for item in result.skipped:
         print(f"SKIPPED [{item.lang}] {item.intent} ({item.reason}): "
               f"{item.template!r} in {item.source_file}", file=sys.stderr)

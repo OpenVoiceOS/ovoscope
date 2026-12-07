@@ -381,6 +381,18 @@ golden rows. Keep the two apart in reports.
 has the shape of a language tag is a language. A directory such as
 `__pycache__` is not.
 
+**Repeated and absent languages.** A language given more than once, in any
+spelling (`--lang en-us --lang en-US`, or `--lang en-us,en-US`), is read one
+time under the first spelling. A requested language with no directory under
+`locale/` gives one stderr line, `WARNING: no locale directory for <lang> in
+<checkout>`, and `--report` lists it under `missing_langs`, one time under the
+first spelling given (`zz-ZZ` and `zz-zz` count as one). The other requested
+languages still generate. A checkout with no `locale/` directory gives the one
+line `WARNING: no locale directory in <checkout>`, and `missing_langs` lists
+every requested language. Without `--lang`, `missing_langs` is an empty list. A
+`--checkout` that is not a directory stops the run with `ERROR: checkout not
+found: <path>` before any read.
+
 **Paths and options.** `--max-per-intent` takes an integer of at least 1;
 `argparse` refuses any other value with a usage error. `--out` and `--report`
 create their missing parent directories. When a parent directory cannot be
@@ -389,9 +401,10 @@ names the path. A `.intent`, `.entity` or `.voc` file that is not UTF-8 text
 also stops the run with one `ERROR:` line that names the file, and no output
 file is written. `generate` reads no other kind of locale file.
 
-Exit codes: 0 rows written; 1 an `ERROR:` line (a locale file that is not UTF-8
-text, or an output path that cannot be written); 2 no rows (no `.intent` templates for the languages, or every
-one skipped) or a usage error; 3 an output file exists and `--force` was not
+Exit codes: 0 rows written; 1 an `ERROR:` line (a checkout that is not a
+directory, a locale file that is not UTF-8 text, or an output path that cannot
+be written); 2 no rows (no `.intent` templates for the languages, a language or
+`locale/` directory that is absent, or every template skipped) or a usage error; 3 an output file exists and `--force` was not
 given.
 
 ---

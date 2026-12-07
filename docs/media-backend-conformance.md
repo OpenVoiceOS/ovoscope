@@ -96,7 +96,7 @@ Each flag is a class attribute. The kind says why the flag exists:
 
 - `capability`: the plugin has the feature or not. The flag stays.
 - `MUST, off until every plugin passes`: the template states a MUST, and a plugin that does not pass it yet can keep the check off. The flag is temporary.
-- `rule that the template states`: the template states and enforces the rule. A plugin can keep the check off until its fake player can drive it.
+- `rule that the template states`: the template states the rule and handles the case. A plugin can still break the check, and it can keep the check off until its fake player can drive it.
 - `rule that the template does not state`: a rule of the harness, for plugins that choose to follow it.
 
 | Flag | Default | Kind | Effect |
@@ -172,7 +172,7 @@ Each test quotes the template clause that it checks in its docstring. The clause
 | A late end event of an earlier track carries the uri of that track. | `MediaBackend.report`: "a late callback from a previous track's watcher thread" | `test_late_event_carries_earlier_uri` |
 | A replay of the same uri reports two `TRACK_START` and two `END_OF_MEDIA`, and no `ERROR` or `STOPPED`. Opt-in. | None. The template does not state it. | `test_replay_reports_each_end` |
 
-The template does not forward the first `TRACK_START` that follows a `stop()` of a play whose start it did not see. It calls `_stop()` again on a daemon thread named `MediaBackend-late-stop`, and the end of that play reports `STOPPED`. A play that reported `TRACK_START` before `stop()` has nothing pending, so a later `TRACK_START` is forwarded. The harness waits for each live `MediaBackend-late-stop` thread, up to `event_timeout` seconds, before a stop check reads the events. A plugin test does not wait for it.
+The template does not forward the first `TRACK_START` that follows a `stop()` of a play whose start it did not see. It calls `_stop()` again on a daemon thread named `MediaBackend-late-stop`, and the end of that play reports `STOPPED`. A play that reported `TRACK_START` before `stop()` has nothing pending, so a later `TRACK_START` is forwarded. `test_stop_during_track_switch_reports_only_stopped` and `test_stop_before_track_start_reports_only_stopped` can have such a thread. Each one calls `settle()`, waits for each `MediaBackend-late-stop` thread that started in this test, and calls `settle()` again, before it reads the events. A player can confirm the start on its own thread while the first `settle()` waits, so the thread can start there. The check fails when a thread is still alive after `event_timeout` seconds. It does not wait for a thread that was alive before the test started. The other stop checks call `settle()` only, because a play with a confirmed start has no late start. A plugin test does not wait for the thread.
 
 ### Not checked
 

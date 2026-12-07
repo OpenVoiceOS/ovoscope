@@ -5,7 +5,7 @@
 A real player answers on its own thread, ends a track when it chooses, and does not wait for the test. The fakes do the same. They have these properties:
 
 - A fake answers on a thread that is not the caller's thread.
-- No result depends on a timed wait. A caller waits on an `Event` or a `Condition` with the bound `TIMEOUT` (5 seconds): the test thread, `settle()`, `drain()`, `close()`, `end_all()` and a start that `FakePopen` holds. A wait that times out raises `AssertionError` with a message that names what did not happen. A worker that waits for work has no bound, and it is a daemon thread. The worker of a `PlayerThread` at a hold has no bound too: `release()`, `drain()` and `close()` end the hold.
+- No result depends on a timed wait. A caller waits on an `Event` or a `Condition` with the bound `TIMEOUT` (5 seconds): the test thread, `settle()`, `drain()`, `close()`, `end_all()`, a start that `FakePopen` holds and a watcher that `FakeProcess` holds. A wait that times out raises `AssertionError` with a message that names what did not happen. A worker that waits for work has no bound, and it is a daemon thread. The worker of a `PlayerThread` at a hold has no bound too: `release()`, `drain()` and `close()` end the hold.
 - A worker thread never joins itself.
 - Each thread is a daemon thread, and `end_all()` and `close()` end every thread, also after a failed test.
 

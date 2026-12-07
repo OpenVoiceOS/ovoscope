@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.16.1a1](https://github.com/OpenVoiceOS/ovoscope/tree/1.16.1a1) (2026-12-07)
+
+[Full Changelog](https://github.com/OpenVoiceOS/ovoscope/compare/1.16.0a1...1.16.1a1)
+
+**Merged pull requests:**
+
+- fix: the media harness follows the template rule for a stop before the start [\#259](https://github.com/OpenVoiceOS/ovoscope/pull/259) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
+
 ## [1.16.0a1](https://github.com/OpenVoiceOS/ovoscope/tree/1.16.0a1) (2026-12-07)
 
 [Full Changelog](https://github.com/OpenVoiceOS/ovoscope/compare/1.15.0a1...1.16.0a1)
@@ -373,10 +381,6 @@
 ## [1.6.12a1](https://github.com/OpenVoiceOS/ovoscope/tree/1.6.12a1) (2026-08-18)
 
 [Full Changelog](https://github.com/OpenVoiceOS/ovoscope/compare/1.6.11a1...1.6.12a1)
-
-**Merged pull requests:**
-
-- fix: drop the tolerant playlist patch from the media harness [\#146](https://github.com/OpenVoiceOS/ovoscope/pull/146) ([JarbasAl](https://github.com/JarbasAl))
 
 ## [1.6.11a1](https://github.com/OpenVoiceOS/ovoscope/tree/1.6.11a1) (2026-08-16)
 

@@ -16,10 +16,11 @@ import pytest
 try:
     from ovos_plugin_manager.templates.media import AudioPlayerBackend, PlaybackEvent
 except ImportError:
-    pytest.skip("ovoscope.media_backend needs ovos-plugin-manager>=3.1.1a1",
+    pytest.skip("ovoscope.media_backend needs ovos-plugin-manager>=3.2.4a1",
                 allow_module_level=True)
 
 from ovoscope import media_backend
+from ovoscope.media_fakes import PlayerThread
 
 
 class FakeBackend(AudioPlayerBackend):
@@ -147,8 +148,8 @@ class StartAfterStopped(FakeBackend):
 
 class SerializedStart(FakeBackend):
     """Conforming: a switched track starts on a worker thread that waits for
-    ``go``. ``_stop`` lets the start finish, then reports STOPPED itself, because
-    the TRACK_START cleared the stop flag of ``report_track_end``."""
+    ``go``. ``_stop`` lets the start finish, then reports STOPPED itself. The
+    template does not forward the TRACK_START of the stopped play."""
 
     worker = None
 
@@ -182,6 +183,83 @@ class SerializedStart(FakeBackend):
         self.playing = False
         self.report(PlaybackEvent.STOPPED, uri=self.uri)
         return True
+
+
+class LateConfirmOnPlayerThread(FakeBackend):
+    """The player confirms a start after ``stop()``, on its own thread. That
+    thread runs when ``settle()`` drains it, so the template starts its
+    helper thread during ``settle()``. The second ``_stop``, on the helper,
+    waits for ``gate``."""
+
+    late_end = None  # the end event that the second _stop reports
+
+    def __init__(self, config=None, bus=None):
+        super().__init__(config, bus)
+        self.player = PlayerThread()
+        self.gate = threading.Event()
+        self.unconfirmed = False
+        self.start_pending = False
+        self.late = False
+
+    def play(self):
+        if not self.playing:
+            return super().play()
+        self.unconfirmed = True
+
+    def release_start(self):
+        if self.start_pending:
+            self.hold = False
+            self.start_pending = False
+            return self._confirm_later()
+        super().release_start()
+
+    def _confirm_later(self):
+        self.player.hold()
+        self.player.post(self._confirm)
+
+    def _confirm(self):
+        self.playing = True
+        self.late = True
+        self.report(PlaybackEvent.TRACK_START, uri=self.uri)
+
+    def _stop(self):
+        if self.late:
+            self.late = False
+            self.gate.wait(5)
+            if self.late_end is None:
+                return super()._stop()
+            self.playing = False
+            self.report(self.late_end, uri=self.uri)
+            return True
+        switching = self.unconfirmed
+        self.unconfirmed = False
+        self.start_pending = self.held
+        stopped = super()._stop()
+        if switching:
+            self._confirm_later()
+        return stopped
+
+    def shutdown(self):
+        self.gate.set()
+        super().shutdown()
+        self.player.close()
+
+
+class LateConfirmEndsAsNaturalEnd(LateConfirmOnPlayerThread):
+    late_end = PlaybackEvent.END_OF_MEDIA
+
+
+class LateConfirmEndsAsError(LateConfirmOnPlayerThread):
+    late_end = PlaybackEvent.ERROR
+
+
+def drain_and_open_gate(self):
+    self.backend.player.drain()
+    self.backend.gate.set()
+
+
+def drain_only(self):
+    self.backend.player.drain()
 
 
 class ErrorNotString(FakeBackend):
@@ -782,13 +860,49 @@ class TestMediaBackendConformance(unittest.TestCase):
         run_case_tests(case, ["test_end_of_media_carries_uri"])
         self.assertEqual(calls, [["TRACK_START"]])
 
-    def test_serialized_start_reports_track_start_after_stop(self):
+    def test_serialized_start_after_stop_is_not_forwarded(self):
         case = conformance_case(SerializedStart)
         test = case("test_stop_during_track_switch_reports_only_stopped")
         result = unittest.TextTestRunner(stream=io.StringIO()).run(test)
         self.assertTrue(result.wasSuccessful())
         names = [e.name for e, _ in test.recorder.events]
-        self.assertEqual(names, ["TRACK_START", "TRACK_START", "STOPPED"])
+        self.assertEqual(names, ["TRACK_START", "STOPPED"])
+
+    def test_stop_checks_wait_for_a_helper_that_starts_during_settle(self):
+        for check in (SWITCH_STOP, BEFORE_START):
+            for backend_cls, expected in ((LateConfirmOnPlayerThread, set()),
+                                          (LateConfirmEndsAsNaturalEnd, {check}),
+                                          (LateConfirmEndsAsError, {check})):
+                with self.subTest(f"{check} {backend_cls.__name__}"):
+                    _, failed, skipped = run_case_tests(
+                        conformance_case(backend_cls,
+                                         settle=drain_and_open_gate), [check])
+                    self.assertEqual(failed, expected)
+                    self.assertEqual(skipped, {})
+
+    def test_stop_check_fails_when_the_late_stop_does_not_end(self):
+        for check in (SWITCH_STOP, BEFORE_START):
+            with self.subTest(check):
+                result, failed, _ = run_case_tests(
+                    conformance_case(LateConfirmOnPlayerThread,
+                                     settle=drain_only), [check])
+                self.assertEqual(failed, {check})
+                self.assertIn("the late stop of the template did not end "
+                              "within 0.3s", result.failures[0][1])
+
+    def test_stop_check_ignores_a_late_stop_thread_of_another_case(self):
+        release = threading.Event()
+        stray = threading.Thread(target=release.wait, daemon=True,
+                                 name="MediaBackend-late-stop")
+        stray.start()
+        self.addCleanup(stray.join)
+        self.addCleanup(release.set)
+        stray.join = mock.Mock(wraps=stray.join)
+        _, failed, _ = run_case_tests(conformance_case(FakeBackend),
+                                      [SWITCH_STOP, BEFORE_START])
+        self.assertEqual(failed, set())
+        stray.join.assert_not_called()
+        self.assertTrue(stray.is_alive())
 
     def test_pause_defaults_to_can_pause(self):
         class NoPause(FakeBackend):

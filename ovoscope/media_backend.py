@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import threading
 import unittest
-from typing import Any, Callable, ClassVar, Dict, List, Optional, Tuple
+from typing import Any, Callable, ClassVar, Dict, List, Optional, Set, Tuple
 
 from ovos_plugin_manager.templates.media import PlaybackEvent
 
@@ -57,6 +57,13 @@ class EventRecorder:
                 lambda: find() is not None or (abort is not None and abort()),
                 timeout)
             return find()
+
+
+def _late_stop_threads() -> Set[threading.Thread]:
+    """The live helper threads that the template starts to stop a late
+    start."""
+    return {t for t in threading.enumerate()
+            if t.name == "MediaBackend-late-stop"}
 
 
 class MediaBackendConformanceHarness(unittest.TestCase):
@@ -147,6 +154,7 @@ class MediaBackendConformanceHarness(unittest.TestCase):
     def setUp(self) -> None:
         if type(self) is MediaBackendConformanceHarness:
             self.skipTest("abstract harness: subclass it with a driver")
+        self._other_late_stops = _late_stop_threads()
         cond = threading.Condition()
         self.raw = EventRecorder(cond)
         self.recorder = EventRecorder(cond)
@@ -258,12 +266,13 @@ class MediaBackendConformanceHarness(unittest.TestCase):
         self.backend.play()
         mark = self.recorder.mark()
         self._stop(mark)
-        self.settle()
+        self._settle_stop()
         self._assert_stop_events(self.recorder.since(mark), self.uri_a)
 
     def test_stop_before_track_start_reports_only_stopped(self):
         """Opt-in: a stop() before the TRACK_START does not leak into the
-        next track. report_track_end(): "stop() was called ...: reports
+        next track. stop(): the first TRACK_START after it is "not
+        forwarded"; report_track_end(): "stop() was called ...: reports
         STOPPED"."""
         self._require("CHECK_STOP_BEFORE_START")
         self.hold_next_start()
@@ -274,7 +283,7 @@ class MediaBackendConformanceHarness(unittest.TestCase):
         self.release_start()
         if stopped and self.REQUIRE_STOPPED:
             self.wait_event(PlaybackEvent.STOPPED, mark)
-        self.settle()
+        self._settle_stop()
         self._assert_stop_events(self.recorder.since(mark), None)
         mark = self.recorder.mark()
         self.start(self.uri_b)
@@ -295,6 +304,19 @@ class MediaBackendConformanceHarness(unittest.TestCase):
         self.assertTrue(self._stop(mark), "stop() while paused: not True")
         self.settle()
         self._assert_only_stopped(self.recorder.since(mark))
+
+    def _settle_stop(self) -> None:
+        """``settle()``, then wait for the helper threads that the template
+        started in this test to stop a late start, then ``settle()`` again.
+        The player can confirm the start while the first ``settle()`` waits,
+        so the helper can start there."""
+        self.settle()
+        for thread in _late_stop_threads() - self._other_late_stops:
+            thread.join(self.event_timeout)
+            if thread.is_alive():
+                self.fail(f"the late stop of the template did not end "
+                          f"within {self.event_timeout}s")
+        self.settle()
 
     def _stop_held_start(self) -> bool:
         """``stop()`` while the fake player holds the start. A ``stop()``

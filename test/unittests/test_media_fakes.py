@@ -17,7 +17,7 @@ import pytest
 try:
     from ovos_plugin_manager.templates.media import AudioPlayerBackend, PlaybackEvent
 except ImportError:
-    pytest.skip("ovoscope.media_backend needs ovos-plugin-manager>=3.1.1a1",
+    pytest.skip("ovoscope.media_backend needs ovos-plugin-manager>=3.2.4a1",
                 allow_module_level=True)
 
 from ovoscope import media_fakes
@@ -313,6 +313,25 @@ class FakeProcessTest(unittest.TestCase):
         self.popen.release_start()
         second.join(BOUND)
         self.assertEqual(made, [["first"], ["second"]])
+
+    def test_second_hold_after_a_release_keeps_the_second_thread_held(self):
+        self.popen.hold_next_start()
+        first = self.popen.thread(target=lambda: self.popen(["first"]))
+        first.start()
+        self.assertTrue(self.popen.at_start_hold.wait(BOUND))
+        self.popen.release_start()
+        first.join(BOUND)
+        self.popen.hold_next_start()
+        second = self.popen.thread(target=lambda: self.popen(["second"]),
+                                   name="second")
+        second.start()
+        self.assertTrue(self.popen.at_start_hold.wait(BOUND))
+        with mock.patch.object(media_fakes, "TIMEOUT", 0.2):
+            with self.assertRaises(AssertionError) as raised:
+                self.popen.settle()
+        self.assertIn("second (held at the start)", str(raised.exception))
+        self.popen.release_start()
+        second.join(BOUND)
 
     def test_thread_is_a_daemon_also_when_the_plugin_says_no(self):
         thread = self.popen.thread(target=lambda: None, daemon=False)

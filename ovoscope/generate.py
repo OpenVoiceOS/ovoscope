@@ -356,9 +356,10 @@ def _slot_values(slots: Sequence[str], lang: str,
 _READ_SUFFIXES = (".intent", ".entity", ".voc")
 
 
-def _first_unreadable(checkout: Path, lang_dirs: Sequence[Path]) -> UnreadableLocaleFile:
+def _first_unreadable(checkout: Path, lang_dirs: Sequence[Path]
+                      ) -> Optional[UnreadableLocaleFile]:
     """The error for the first ``.intent``, ``.entity`` or ``.voc`` file
-    under ``lang_dirs`` that is not UTF-8 text."""
+    under ``lang_dirs`` that is not UTF-8 text, or ``None``."""
     for lang_dir in lang_dirs:
         for path in sorted(lang_dir.rglob("*")):
             if path.suffix not in _READ_SUFFIXES or not path.is_file():
@@ -369,7 +370,7 @@ def _first_unreadable(checkout: Path, lang_dirs: Sequence[Path]) -> UnreadableLo
                 return UnreadableLocaleFile(
                     f"{path.relative_to(checkout).as_posix()}: not UTF-8 "
                     f"text ({err.reason} at byte {err.start})")
-    raise RuntimeError("a locale read failed on UTF-8, but every file decodes")
+    return None
 
 
 def generate_rows(checkout: Path, skill_id: str,
@@ -403,7 +404,10 @@ def generate_rows(checkout: Path, skill_id: str,
         checkout = Path(checkout).resolve()
         locale_dir = find_locale_dir(checkout)
         lang_dirs = [d for _, d in _lang_dirs(locale_dir, langs)]
-        raise _first_unreadable(checkout, lang_dirs) from None
+        error = _first_unreadable(checkout, lang_dirs)
+        if error is None:
+            raise
+        raise error from None
 
 
 def _generate_rows(checkout: Path, skill_id: str,

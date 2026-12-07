@@ -362,7 +362,8 @@ class TestCli:
 def test_only_language_tag_directories_are_languages(tmp_path):
     _skill(tmp_path, {"greet.intent": "hello\n"}, lang="en-US")
     _skill(tmp_path, {"greet.intent": "ola\n"}, lang="pt-PT")
-    _skill(tmp_path, {"x.intent": "junk\n"}, lang="__pycache__")
+    for junk in ("__pycache__", ".git", "common", "x"):
+        _skill(tmp_path, {"x.intent": "junk\n"}, lang=junk)
     result = generate_rows(tmp_path, SKILL_ID)
     assert sorted(result.intents) == ["en-US", "pt-PT"]
     assert sorted({r.lang for r in result.rows}) == ["en-US", "pt-PT"]

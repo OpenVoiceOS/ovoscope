@@ -224,6 +224,10 @@ def find_locale_dir(checkout: Path) -> Optional[Path]:
     return min(found, key=lambda p: (len(p.parts), str(p)))
 
 
+# OVOS-INTENT-2 §2: a language directory is named with a BCP-47 tag
+_LANG_TAG = re.compile(r"[A-Za-z]{2,3}(-[A-Za-z0-9]+)*")
+
+
 class UnreadableLocaleFile(Exception):
     """A locale file that is not UTF-8 text."""
 
@@ -232,11 +236,11 @@ def _lang_dirs(locale_dir: Path, langs: Optional[Sequence[str]]
                ) -> List[Tuple[str, Path]]:
     """``(standardized lang, dir)`` for each requested language, or for
     every language the skill ships when ``langs`` is empty."""
-    from ovos_spec_tools import find_lang_dir, lang_distance, standardize_lang
+    from ovos_spec_tools import find_lang_dir, standardize_lang
     if not langs:
         return sorted((standardize_lang(p.name), p)
                       for p in locale_dir.iterdir()
-                      if p.is_dir() and lang_distance(p.name, p.name) == 0)
+                      if p.is_dir() and _LANG_TAG.fullmatch(p.name))
     out = []
     for lang in langs:
         lang_dir = find_lang_dir(locale_dir, lang, max_distance=0)

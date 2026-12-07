@@ -147,8 +147,8 @@ class StartAfterStopped(FakeBackend):
 
 class SerializedStart(FakeBackend):
     """Conforming: a switched track starts on a worker thread that waits for
-    ``go``. ``_stop`` lets the start finish, then reports STOPPED itself, because
-    the TRACK_START cleared the stop flag of ``report_track_end``."""
+    ``go``. ``_stop`` lets the start finish, then reports STOPPED itself. The
+    template does not forward the TRACK_START of the stopped play."""
 
     worker = None
 
@@ -782,13 +782,13 @@ class TestMediaBackendConformance(unittest.TestCase):
         run_case_tests(case, ["test_end_of_media_carries_uri"])
         self.assertEqual(calls, [["TRACK_START"]])
 
-    def test_serialized_start_reports_track_start_after_stop(self):
+    def test_serialized_start_after_stop_is_not_forwarded(self):
         case = conformance_case(SerializedStart)
         test = case("test_stop_during_track_switch_reports_only_stopped")
         result = unittest.TextTestRunner(stream=io.StringIO()).run(test)
         self.assertTrue(result.wasSuccessful())
         names = [e.name for e, _ in test.recorder.events]
-        self.assertEqual(names, ["TRACK_START", "TRACK_START", "STOPPED"])
+        self.assertEqual(names, ["TRACK_START", "STOPPED"])
 
     def test_pause_defaults_to_can_pause(self):
         class NoPause(FakeBackend):

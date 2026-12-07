@@ -9,6 +9,7 @@ import threading
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import pytest
 
@@ -435,6 +436,62 @@ class StopWaitsForStart(FakeBackend):
         return super()._stop()
 
 
+class StopRaisesWhileHeld(FakeBackend):
+    def _stop(self):
+        if self.held:
+            raise RuntimeError("boom")
+        return super()._stop()
+
+
+class UrilessEndInShutdown(FakeBackend):
+    """Reports an END_OF_MEDIA with no uri only inside shutdown()."""
+
+    def shutdown(self):
+        self.report(PlaybackEvent.END_OF_MEDIA)
+        super().shutdown()
+
+
+class UrilessNonEndEvents(FakeBackend):
+    """TRACK_START, STOPPED, PAUSED and RESUMED carry no uri."""
+
+    def play(self):
+        if self.fail_next or self.hold:
+            return super().play()
+        self.playing = True
+        self.report(PlaybackEvent.TRACK_START)
+
+    def _stop(self):
+        if self.held or self.playing:
+            self.held = self.playing = False
+            self.report(PlaybackEvent.STOPPED)
+            return True
+        return False
+
+    def pause(self):
+        self.report(PlaybackEvent.PAUSED)
+
+    def resume(self):
+        self.report(PlaybackEvent.RESUMED)
+
+
+class UrilessErrorFromAnotherThread(FakeBackend):
+    """The fake player reports the ERROR from its own thread, when the test
+    waits for it."""
+
+    def __init__(self, config=None, bus=None):
+        super().__init__(config, bus)
+        self.test_waits = threading.Event()
+
+    def on_decode_error(self):
+        self.playing = False
+
+        def report():
+            self.test_waits.wait(5)
+            self.report(PlaybackEvent.ERROR, error="decode error")
+
+        threading.Thread(target=report, daemon=True).start()
+
+
 def conformance_case(backend_cls, **capabilities):
     attrs = dict(SUPPORTS_PAUSE=True, SUPPORTS_FAILED_START=True,
                  SUPPORTS_LATE_EVENT=True, CHECK_FAILED_START_ORDER=True,
@@ -632,6 +689,48 @@ class TestMediaBackendConformance(unittest.TestCase):
         self.assertIn("stop() did not return within 0.3s while the fake "
                       "player held the start", results[0].failures[0][1])
         self.assertFalse(test.backend.held)
+
+    def test_stop_that_raises_while_start_is_held_fails_with_its_exception(self):
+        test = conformance_case(StopRaisesWhileHeld)(BEFORE_START)
+        with mock.patch("threading.excepthook") as excepthook:
+            result = unittest.TextTestRunner(stream=io.StringIO()).run(test)
+        self.assertEqual(len(result.failures + result.errors), 1)
+        self.assertFalse(test.backend.held, "the start was not released")
+        message = (result.failures + result.errors)[0][1]
+        self.assertIn("RuntimeError: boom", message)
+        self.assertNotIn("did not return", message)
+        excepthook.assert_not_called()
+
+    def test_uriless_end_in_shutdown_fails_every_check(self):
+        """The whole-test uri check runs after the backend shutdown."""
+        _, failed, skipped = run_case(conformance_case(UrilessEndInShutdown))
+        self.assertEqual(failed, ALL_TESTS)
+        self.assertEqual(skipped, {})
+
+    def test_uri_is_required_only_on_end_events(self):
+        _, failed, skipped = run_case(conformance_case(UrilessNonEndEvents))
+        self.assertEqual(failed, set())
+        self.assertEqual(skipped, {})
+
+    def test_uriless_error_from_another_thread_wakes_the_waiter(self):
+        """The raw and the filtered recorder share one Condition, so the
+        report that the template drops wakes wait_event()."""
+        case = conformance_case(UrilessErrorFromAnotherThread,
+                                event_timeout=5.0)
+        wait_event = case.wait_event
+
+        def release_reporter_then_wait(self, event, mark):
+            if event is PlaybackEvent.ERROR:
+                self.backend.test_waits.set()
+            return wait_event(self, event, mark)
+
+        case.wait_event = release_reporter_then_wait
+        start = time.monotonic()
+        result, failed, _ = run_case_tests(case, ["test_error_carries_uri"])
+        self.assertLess(time.monotonic() - start, 1.0)
+        self.assertEqual(failed, {"test_error_carries_uri"})
+        self.assertIn("UrilessErrorFromAnotherThread reported ERROR without a "
+                      "uri; the template dropped it", result.failures[0][1])
 
     def test_stop_during_switch_allows_end_of_first_track_only(self):
         for backend_cls, passes in ((StopSwitchReportsEndOfFirst, True),

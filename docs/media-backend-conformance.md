@@ -142,7 +142,7 @@ An override of `setUp()` must call `super().setUp()` first. That call makes the 
 
 **Patch the player class.** Patch the class of the player for the whole test inside `make_backend()`, and stop the patch with `self.addCleanup(patcher.stop)`. A patch that ends before the test ends leaves the backend with the real player.
 
-**Fake player.** The fake answers on another thread when the real player starts on another thread. The fake must not reach the state "playing" inside `play()` in that case. The backend then sees the same order of calls and reports as in production.
+**Fake player.** [media-fakes.md](media-fakes.md) has two fake players, `PlayerThread` and `FakePopen`, that follow these rules. The fake answers on another thread when the real player starts on another thread. The fake must not reach the state "playing" inside `play()` in that case. The backend then sees the same order of calls and reports as in production.
 
 **Settle.** When the backend starts a thread for each track, `settle()` must wait until each thread that can still report has reported. A thread of a track that still plays does not end, so do not join it. Wait for a condition instead, for example the state flag that the thread sets before it reports. A backend that reports on the caller's thread needs no `settle()`.
 

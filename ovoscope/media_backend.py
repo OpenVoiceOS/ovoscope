@@ -298,12 +298,23 @@ class MediaBackendConformanceHarness(unittest.TestCase):
 
     def _stop_held_start(self) -> bool:
         """``stop()`` while the fake player holds the start. A ``stop()``
-        that waits for the held start fails the test."""
+        that waits for the held start fails the test, and one that raises
+        fails it with that exception."""
         result: List[bool] = []
-        stopper = threading.Thread(
-            target=lambda: result.append(self.backend.stop()), daemon=True)
+        errors: List[Exception] = []
+
+        def stop() -> None:
+            try:
+                result.append(self.backend.stop())
+            except Exception as error:
+                errors.append(error)
+
+        stopper = threading.Thread(target=stop, daemon=True)
         stopper.start()
         stopper.join(self.event_timeout)
+        if errors:
+            self.release_start()
+            raise errors[0]
         if not result:
             self.release_start()
             self.fail(f"stop() did not return within {self.event_timeout}s "

@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.16.4a1](https://github.com/OpenVoiceOS/ovoscope/tree/1.16.4a1) (2026-12-07)
+
+[Full Changelog](https://github.com/OpenVoiceOS/ovoscope/compare/1.16.3a1...1.16.4a1)
+
+**Merged pull requests:**
+
+- test: a player that ends two tracks on one stop passes the stop checks [\#267](https://github.com/OpenVoiceOS/ovoscope/pull/267) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
+- fix: ovoscope generate reads a repeated language one time and names an absent language or checkout [\#266](https://github.com/OpenVoiceOS/ovoscope/pull/266) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
+
 ## [1.16.3a1](https://github.com/OpenVoiceOS/ovoscope/tree/1.16.3a1) (2026-12-07)
 
 [Full Changelog](https://github.com/OpenVoiceOS/ovoscope/compare/1.16.2a1...1.16.3a1)
@@ -373,10 +382,6 @@
 ## [1.6.15a1](https://github.com/OpenVoiceOS/ovoscope/tree/1.6.15a1) (2026-09-01)
 
 [Full Changelog](https://github.com/OpenVoiceOS/ovoscope/compare/1.6.14a1...1.6.15a1)
-
-**Merged pull requests:**
-
-- fix: module-level skips no longer abort test collection [\#152](https://github.com/OpenVoiceOS/ovoscope/pull/152) ([JarbasAl](https://github.com/JarbasAl))
 
 ## [1.6.14a1](https://github.com/OpenVoiceOS/ovoscope/tree/1.6.14a1) (2026-09-01)
 

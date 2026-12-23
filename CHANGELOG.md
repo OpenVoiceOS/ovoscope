@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.17.0a2](https://github.com/OpenVoiceOS/ovoscope/tree/1.17.0a2) (2026-12-23)
+
+[Full Changelog](https://github.com/OpenVoiceOS/ovoscope/compare/1.17.0a1...1.17.0a2)
+
+**Merged pull requests:**
+
+- chore: remove the unused uv.lock [\#272](https://github.com/OpenVoiceOS/ovoscope/pull/272) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
+
 ## [1.17.0a1](https://github.com/OpenVoiceOS/ovoscope/tree/1.17.0a1) (2026-12-23)
 
 [Full Changelog](https://github.com/OpenVoiceOS/ovoscope/compare/1.16.5a1...1.17.0a1)
@@ -366,10 +374,6 @@
 ## [1.6.19a1](https://github.com/OpenVoiceOS/ovoscope/tree/1.6.19a1) (2026-09-03)
 
 [Full Changelog](https://github.com/OpenVoiceOS/ovoscope/compare/1.6.18a1...1.6.19a1)
-
-**Merged pull requests:**
-
-- fix: document pytest-timeout convention for get\_minicroft callers [\#161](https://github.com/OpenVoiceOS/ovoscope/pull/161) ([JarbasAl](https://github.com/JarbasAl))
 
 ## [1.6.18a1](https://github.com/OpenVoiceOS/ovoscope/tree/1.6.18a1) (2026-09-03)
 

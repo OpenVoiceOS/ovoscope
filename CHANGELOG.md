@@ -1,8 +1,20 @@
 # Changelog
 
+## [1.16.5a1](https://github.com/OpenVoiceOS/ovoscope/tree/1.16.5a1) (2026-12-23)
+
+[Full Changelog](https://github.com/OpenVoiceOS/ovoscope/compare/1.16.4a2...1.16.5a1)
+
+**Merged pull requests:**
+
+- fix\(media\): OCPPlayerHarness.play waits until the player has no work left [\#221](https://github.com/OpenVoiceOS/ovoscope/pull/221) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
+
 ## [1.16.4a2](https://github.com/OpenVoiceOS/ovoscope/tree/1.16.4a2) (2026-12-07)
 
-[Full Changelog](https://github.com/OpenVoiceOS/ovoscope/compare/1.16.3a1...1.16.4a2)
+[Full Changelog](https://github.com/OpenVoiceOS/ovoscope/compare/1.16.4a1...1.16.4a2)
+
+## [1.16.4a1](https://github.com/OpenVoiceOS/ovoscope/tree/1.16.4a1) (2026-12-07)
+
+[Full Changelog](https://github.com/OpenVoiceOS/ovoscope/compare/1.16.3a1...1.16.4a1)
 
 **Merged pull requests:**
 
@@ -245,10 +257,6 @@
 
 [Full Changelog](https://github.com/OpenVoiceOS/ovoscope/compare/1.8.4a1...1.8.5a1)
 
-**Merged pull requests:**
-
-- fix: drop ovos-core\[lgpl\] extra — moved to \[plugins\] in 3.0.1a1 [\#156](https://github.com/OpenVoiceOS/ovoscope/pull/156) ([JarbasAl](https://github.com/JarbasAl))
-
 ## [1.8.4a1](https://github.com/OpenVoiceOS/ovoscope/tree/1.8.4a1) (2026-09-09)
 
 [Full Changelog](https://github.com/OpenVoiceOS/ovoscope/compare/1.8.3a1...1.8.4a1)
@@ -367,17 +375,9 @@
 
 [Full Changelog](https://github.com/OpenVoiceOS/ovoscope/compare/1.6.16a1...1.6.17a1)
 
-**Merged pull requests:**
-
-- fix: MiniCroft boots a lean default pipeline instead of every installed matcher [\#157](https://github.com/OpenVoiceOS/ovoscope/pull/157) ([JarbasAl](https://github.com/JarbasAl))
-
 ## [1.6.16a1](https://github.com/OpenVoiceOS/ovoscope/tree/1.6.16a1) (2026-09-03)
 
 [Full Changelog](https://github.com/OpenVoiceOS/ovoscope/compare/1.6.15a1...1.6.16a1)
-
-**Merged pull requests:**
-
-- fix: wait for skills-trained quiet window; filter training noise from exact comparisons [\#154](https://github.com/OpenVoiceOS/ovoscope/pull/154) ([JarbasAl](https://github.com/JarbasAl))
 
 ## [1.6.15a1](https://github.com/OpenVoiceOS/ovoscope/tree/1.6.15a1) (2026-09-01)
 

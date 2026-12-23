@@ -452,17 +452,34 @@ class OCPPlayerHarness:
     # Control methods — emit the correct bus message and yield briefly
     # ------------------------------------------------------------------
 
-    def play(self, track: MediaEntry) -> None:
-        """Emit ``ovos.common_play.play`` and wait for synchronous delivery.
+    def play(self, track: MediaEntry, timeout: float = 10.0) -> None:
+        """Emit ``ovos.common_play.play`` and wait until the player is idle.
+
+        The player runs the request on its own threads. On return it has
+        handled the request, and ``player.state`` shows the result: a track
+        that plays, a track that replaces another one, or a refused track.
 
         Args:
             track: ``MediaEntry`` to play.
+            timeout: Seconds that the player has to finish its work.
+
+        Raises:
+            RuntimeError: No handler listens for ``ovos.common_play.play``.
+            TimeoutError: The player still has work after ``timeout``.
         """
+        if not self.bus.ee.listeners("ovos.common_play.play"):
+            raise RuntimeError(
+                "nothing listens for ovos.common_play.play, so no player can "
+                f"play {track.uri!r}")
         self.bus.emit(Message("ovos.common_play.play", {
             "media": track.as_dict,
             "playlist": [track.as_dict],
         }))
-        time.sleep(0.05)
+        if not self.player.dispatcher.settle(timeout):
+            raise TimeoutError(
+                f"the player still has work {timeout}s after "
+                f"ovos.common_play.play for {track.uri!r}. "
+                f"player.state={self.player.state!r}")
 
     def pause(self) -> None:
         """Emit ``ovos.common_play.pause``."""

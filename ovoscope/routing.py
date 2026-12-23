@@ -31,10 +31,13 @@ Usage::
 import dataclasses
 import json
 import os
+import re
 from importlib import metadata
 from pathlib import Path
 from typing import Dict, FrozenSet, Iterable, List, Optional, Set, Tuple, Union
 from unittest import SkipTest
+from urllib.error import HTTPError
+from urllib.request import Request as HttpRequest, urlopen
 
 from ovos_spec_tools import canonical_intent_topic
 
@@ -55,6 +58,7 @@ Topics = Union[str, Iterable[str]]
 Request = Tuple[str, str]
 #: the packages that decide a route, recorded in the list of known misroutes
 ENGINE_PACKAGES = ("ovos-m2v-pipeline", "model2vec")
+_ISSUE = re.compile(r"(?:https://github\.com/)?([\w.-]+/[\w.-]+)(?:#|/issues/)([1-9]\d*)")
 
 
 def get_prototype_minicroft(skill_ids: Union[List[str], str],
@@ -98,16 +102,52 @@ def engine_versions() -> Dict[str, str]:
     return versions
 
 
+def issue_reference(value: object) -> str:
+    """``value`` as ``owner/repo#number``. It can also be the URL of the issue."""
+    match = _ISSUE.fullmatch(value) if isinstance(value, str) else None
+    if match is None:
+        raise ValueError(f"{value!r} is not an issue: write owner/repo#number "
+                         f"or the URL of a GitHub issue")
+    return f"{match[1]}#{match[2]}"
+
+
+def closed_issues(issues: Iterable[str]) -> List[str]:
+    """The issues of ``issues`` that are closed on GitHub.
+
+    Without a token or a network it is empty. An issue that GitHub does not
+    show to the token is left out.
+    """
+    token = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN")
+    if not token:
+        return []
+    api = os.environ.get("GITHUB_API_URL", "https://api.github.com")
+    closed = []
+    for issue in sorted(set(issues)):
+        request = HttpRequest(f"{api}/repos/{issue.replace('#', '/issues/')}",
+                              headers={"Authorization": f"Bearer {token}"})
+        try:
+            with urlopen(request, timeout=5) as response:
+                if json.load(response)["state"] == "closed":
+                    closed.append(issue)
+        except HTTPError:
+            continue
+        except (OSError, ValueError):
+            break  # no network: the other issues would fail the same way
+    return closed
+
+
 @dataclasses.dataclass(frozen=True)
 class KnownMisroutes:
     """The requests of a suite that m2v is known to route wrong.
 
     ``misroutes`` went wrong in every run that wrote the list. ``unstable``
     went wrong in some of them, so neither result of these fails a run.
+    ``issues`` has the issue that plans the repair of each request.
     """
     misroutes: FrozenSet[Request]
     unstable: FrozenSet[Request] = frozenset()
     engine: Dict[str, str] = dataclasses.field(default_factory=dict)
+    issues: Dict[Request, str] = dataclasses.field(default_factory=dict)
 
     @classmethod
     def from_runs(cls, runs: List[Dict[Request, bool]]) -> "KnownMisroutes":
@@ -120,11 +160,38 @@ class KnownMisroutes:
 
     @classmethod
     def load(cls, path: Union[str, Path]) -> "KnownMisroutes":
+        """Read a list. A row without an issue is a ``ValueError``."""
         data = json.loads(Path(path).read_text(encoding="utf-8"))
+        issues, bad = {}, []
+        for entry in data["misroutes"] + data["unstable"]:
+            request = entry["test"], entry["utterance"]
+            try:
+                issues[request] = issue_reference(entry.get("issue"))
+            except ValueError as exc:
+                bad.append(f"{request[0]} {request[1]!r}: {exc}")
+        if bad:
+            raise ValueError(
+                "each row needs the issue that plans its repair. Open an issue, or "
+                "use the open one with the same cause, and put it in the \"issue\" "
+                "field of the row:\n" + "\n".join(bad))
         misroutes, unstable = (
             frozenset((entry["test"], entry["utterance"]) for entry in data[key])
             for key in ("misroutes", "unstable"))
-        return cls(misroutes, unstable, data["engine"])
+        return cls(misroutes, unstable, data["engine"], issues)
+
+    def with_issues(self, issues: Dict[Request, str]) -> "KnownMisroutes":
+        """The rows of this list that have an issue in ``issues``."""
+        return dataclasses.replace(
+            self, misroutes=self.misroutes & issues.keys(),
+            unstable=self.unstable & issues.keys(),
+            issues={r: issues[r] for r in self.misroutes | self.unstable if r in issues})
+
+    def closed(self) -> List[str]:
+        """The rows that name a closed issue, see :func:`closed_issues`."""
+        closed = closed_issues(self.issues.values())
+        return [f"{issue}: {test} {utterance!r}"
+                for (test, utterance), issue in sorted(self.issues.items())
+                if issue in closed]
 
     def rows(self) -> Set[Tuple[str, str, str]]:
         """Every listed request as (kind, test, utterance)."""
@@ -133,7 +200,8 @@ class KnownMisroutes:
 
     def write(self, path: Union[str, Path]) -> None:
         def entries(requests):
-            return [{"test": test, "utterance": utterance}
+            return [{"test": test, "utterance": utterance,
+                     "issue": self.issues[test, utterance]}
                     for test, utterance in sorted(requests)]
         data = {"engine": self.engine, "misroutes": entries(self.misroutes),
                 "unstable": entries(self.unstable)}

@@ -873,7 +873,10 @@ def _known_misroutes(config):
         return None
     try:
         return KnownMisroutes.load(config.rootpath / value)
-    except (OSError, ValueError, KeyError, TypeError) as exc:
+    except ValueError as exc:
+        raise pytest.UsageError(
+            f"ovoscope_known_misroutes: cannot read {value!r}: {exc}") from exc
+    except (OSError, KeyError, TypeError) as exc:
         raise pytest.UsageError(f"ovoscope_known_misroutes: cannot read {value!r}: "
                                 f"{exc!r}") from exc
 
@@ -889,7 +892,8 @@ def _routing_summary(terminalreporter, config):
     """The routing rate of the checks recorded in ``ovoscope.routing.TALLY``."""
     from ovoscope.routing import TALLY, engine_versions
     changed = TALLY.known_failures()
-    if not TALLY.total and not changed:
+    closed = TALLY.known.closed() if TALLY.known else []
+    if not TALLY.total and not changed and not closed:
         return
     min_rate = config._ovoscope_min_routing_rate
     tr = terminalreporter
@@ -912,6 +916,11 @@ def _routing_summary(terminalreporter, config):
                           f"this run has {engine_versions()}.")
         tr.write_line("Correct the locale files or the row. When the change is "
                       "right, write the list again: ovoscope known-misroutes")
+    if closed:
+        tr.write_line("These known misroutes name a closed issue. Repair the "
+                      "route, or open the issue again:")
+        for line in closed:
+            tr.write_line(f"  - {line}")
 
 
 def _note_stale_misroutes(config, items):

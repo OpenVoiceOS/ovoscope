@@ -418,15 +418,22 @@ See [the list of known misroutes](m2v-routing.md#the-list-of-known-misroutes).
 ```bash
 ovoscope known-misroutes test/end2end \
     --runs 5 \
-    --output test/end2end/known_misroutes.json
+    --output test/end2end/known_misroutes.json \
+    --issue OpenVoiceOS/ovos-skill-weather#123
 ```
+
+Each row needs an issue that plans its repair. `--issue` gives one issue to
+every new row, and a row of the old list keeps its own. Without `--issue` the
+command does not write a new row: it prints the new rows, so that you can open
+the issues first.
 
 Give options for pytest in one string, such as `--pytest-args='-n 4'`. A request that goes wrong in some of the runs
 only is listed as `unstable`. The command compares the new list with the old
 file at `--output`, and prints each row that it adds or removes.
 
-Exit codes: 0 list written; 1 a test failed, the suite made no routing check or
-the old list cannot be read, and no list is written.
+Exit codes: 0 list written; 1 a new row has no issue and is not on the list, or
+no list is written because a test failed, the suite made no routing check or the
+old list cannot be read.
 
 ---
 

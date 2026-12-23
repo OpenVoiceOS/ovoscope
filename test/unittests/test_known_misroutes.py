@@ -1,6 +1,8 @@
 """A misroute that is not on the list of known misroutes fails the run."""
 import json
 import sys
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from threading import Thread
 
 import pytest
 
@@ -26,8 +28,18 @@ def test_negative():
 CONFIG = "[pytest]\novoscope_known_misroutes = known.json\novoscope_min_routing_rate = 0\n"
 
 
-def _row(row_id, utterance):
-    return {"test": f"test_suite.py::test_row[{row_id}]", "utterance": utterance}
+ISSUE = "me/skill#7"
+
+
+def _row(row_id, utterance, issue=ISSUE):
+    return {"test": f"test_suite.py::test_row[{row_id}]", "utterance": utterance,
+            "issue": issue}
+
+
+@pytest.fixture(autouse=True)
+def no_token(monkeypatch):
+    monkeypatch.delenv("GH_TOKEN", raising=False)
+    monkeypatch.delenv("GITHUB_TOKEN", raising=False)
 
 
 @pytest.fixture
@@ -78,7 +90,7 @@ class TestTheList:
     @pytest.mark.parametrize("got, listed, status", [
         ("right", False, 1), ("right", True, 0), ("other", True, 1)])
     def test_a_negative_row_is_listed_in_both_directions(self, run, got, listed, status):
-        entry = {"test": "test_suite.py::test_negative", "utterance": "sing"}
+        entry = {"test": "test_suite.py::test_negative", "utterance": "sing", "issue": ISSUE}
         result = run(NEGATIVE.format(got=got), misroutes=[entry] if listed else [])
         assert result.ret == status
 
@@ -128,6 +140,27 @@ class TestTheList:
         assert result.ret == pytest.ExitCode.USAGE_ERROR
         result.stderr.fnmatch_lines(["*ovoscope_known_misroutes: cannot read*"])
 
+    @pytest.mark.parametrize("issue", [
+        None, "", "later", "#7", "me/skill", "me/skill#0", "me/skill#7 and more",
+        "https://github.com/me/skill/pull/7", "https://example.com/issues/7"])
+    @pytest.mark.parametrize("key", ["misroutes", "unstable"])
+    def test_a_row_without_an_issue_stops_the_run(self, run, key, issue):
+        result = run([("a", "sun", "wrong"), ("b", "rain", "wrong")],
+                     **{key: [_row("a", "sun"), _row("b", "rain", issue)]})
+        assert result.ret == pytest.ExitCode.USAGE_ERROR
+        result.stderr.fnmatch_lines(
+            ["*Open an issue*", "test_suite.py::test_row?b? 'rain': *owner/repo#number*"])
+        result.stderr.no_fnmatch_line("*'sun'*")
+
+    def test_a_row_has_an_issue_field(self, run):
+        row = _row("a", "sun")
+        del row["issue"]
+        assert run([("a", "sun", "wrong")], misroutes=[row]).ret == pytest.ExitCode.USAGE_ERROR
+
+    @pytest.mark.parametrize("issue", [ISSUE, "https://github.com/me/skill/issues/7"])
+    def test_an_issue_is_a_reference_or_a_url(self, run, issue):
+        assert run([("a", "sun", "wrong")], misroutes=[_row("a", "sun", issue)]).ret == 0
+
     def test_without_a_list_a_misroute_skips(self, pytester):
         pytester.makepyfile(test_suite=SUITE.format(
             rows=[("a", "sun", "right")] * 4 + [("b", "rain", "wrong")]))
@@ -140,6 +173,60 @@ class TestTheList:
         result = pytester.runpytest_subprocess()
         assert result.ret == 0
         result.stdout.no_fnmatch_line("*m2v routing rate*")
+
+
+@pytest.fixture
+def github(monkeypatch):
+    """A GitHub API where issue 7 is closed, 8 is open and 9 is not visible."""
+    asked = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            asked.append((self.path, self.headers["Authorization"]))
+            state = {"7": "closed", "8": "open"}.get(self.path.rsplit("/", 1)[1])
+            self.send_response(200 if state else 404)
+            self.end_headers()
+            self.wfile.write(json.dumps({"state": state}).encode())
+
+        def log_message(self, *args):
+            pass
+
+    server = HTTPServer(("127.0.0.1", 0), Handler)
+    Thread(target=server.serve_forever, daemon=True).start()
+    monkeypatch.setenv("GITHUB_API_URL", f"http://127.0.0.1:{server.server_port}")
+    yield asked
+    server.shutdown()
+    server.server_close()
+
+
+class TestClosedIssues:
+    ROWS = [("a", "sun", "wrong"), ("b", "rain", "wrong"), ("c", "snow", "wrong"),
+            ("d", "wind", "wrong")]
+    LISTED = [_row("a", "sun", "me/skill#9"), _row("b", "rain", "me/skill#8"),
+              _row("c", "snow"), _row("d", "wind", "https://github.com/me/skill/issues/7")]
+
+    def test_the_summary_names_the_rows_and_the_run_passes(self, run, github, monkeypatch):
+        monkeypatch.setenv("GITHUB_TOKEN", "secret")
+        result = run(self.ROWS, misroutes=self.LISTED)
+        assert result.ret == 0
+        named = [line for line in result.stdout.lines if line.startswith("  - ")]
+        assert named == ["  - me/skill#7: test_suite.py::test_row[c] 'snow'",
+                         "  - me/skill#7: test_suite.py::test_row[d] 'wind'"]
+        assert sorted(github) == [(f"/repos/me/skill/issues/{n}", "Bearer secret")
+                                  for n in (7, 8, 9)]
+
+    def test_without_a_token_it_does_not_ask(self, run, github):
+        result = run(self.ROWS, misroutes=self.LISTED)
+        assert result.ret == 0
+        assert github == []
+        result.stdout.no_fnmatch_line("*closed issue*")
+
+    def test_without_a_network_it_says_nothing(self, run, monkeypatch):
+        monkeypatch.setenv("GITHUB_TOKEN", "secret")
+        monkeypatch.setenv("GITHUB_API_URL", "http://127.0.0.1:1")
+        result = run(self.ROWS, misroutes=self.LISTED)
+        assert result.ret == 0
+        result.stdout.no_fnmatch_line("*closed issue*")
 
 
 # "snow" is wrong in the first run only
@@ -172,7 +259,8 @@ class TestTheCommand:
 
     def test_it_lists_the_wrong_and_the_unstable_requests(self, pytester):
         pytester.makepyfile(test_suite=FLAPPING)
-        result = self._command(pytester, "--runs", "2", "-o", "known.json", "test_suite.py")
+        result = self._command(pytester, "--runs", "2", "-o", "known.json",
+                               "--issue", ISSUE, "test_suite.py")
         assert result.ret == 0
         result.stdout.fnmatch_lines([
             "3 requests in 2 runs: 1 always wrong, 1 unstable",
@@ -180,21 +268,41 @@ class TestTheCommand:
             "  added unstable: test_suite.py::test_sometimes 'snow'"])
         data = json.loads(pytester.path.joinpath("known.json").read_text(encoding="utf-8"))
         assert data["misroutes"] == [
-            {"test": "test_suite.py::test_always", "utterance": "chuva não"}]
+            {"test": "test_suite.py::test_always", "utterance": "chuva não", "issue": ISSUE}]
         assert data["unstable"] == [
-            {"test": "test_suite.py::test_sometimes", "utterance": "snow"}]
+            {"test": "test_suite.py::test_sometimes", "utterance": "snow", "issue": ISSUE}]
+
+    def test_it_prints_the_new_rows_without_an_issue_and_does_not_write_them(
+            self, pytester):
+        pytester.makepyfile(test_suite=FLAPPING)
+        result = self._command(pytester, "--runs", "2", "-o", "known.json", "test_suite.py")
+        assert result.ret == 1
+        result.stderr.fnmatch_lines(["*2 new rows have no issue*"])
+        printed = [json.loads(line.split(": ", 1)[1]) for line in result.stderr.lines
+                   if line.startswith(("  misroute: ", "  unstable: "))]
+        assert printed == [
+            {"test": "test_suite.py::test_always", "utterance": "chuva não", "issue": ""},
+            {"test": "test_suite.py::test_sometimes", "utterance": "snow", "issue": ""}]
+        data = json.loads(pytester.path.joinpath("known.json").read_text(encoding="utf-8"))
+        assert (data["misroutes"], data["unstable"]) == ([], [])
+
+    def test_an_issue_that_is_no_issue_is_refused(self, pytester):
+        result = self._command(pytester, "--issue", "later")
+        assert result.ret == 2
+        result.stderr.fnmatch_lines(["*'later' is not an issue*"])
 
     def test_it_replaces_the_list_that_the_suite_uses(self, run, pytester):
         run([("a", "sun", "right"), ("b", "rain", "wrong"), ("c", "snow", "wrong")],
-            misroutes=[_row("a", "sun"), _row("c", "snow")])
+            misroutes=[_row("a", "sun"), _row("c", "snow", "me/skill#8")])
         result = self._command(pytester, "--runs", "1", "-o", "known.json", "test_suite.py",
+                               "--issue", ISSUE,
                                "--pytest-args=-k 'a or b or c'")
         assert result.ret == 0
         changes = [line for line in result.stdout.lines if line.startswith("  ")]
         assert changes == ["  added misroute: test_suite.py::test_row[b] 'rain'",
                            "  removed misroute: test_suite.py::test_row[a] 'sun'"]
         data = json.loads(pytester.path.joinpath("known.json").read_text(encoding="utf-8"))
-        assert data["misroutes"] == [_row("b", "rain"), _row("c", "snow")]
+        assert data["misroutes"] == [_row("b", "rain"), _row("c", "snow", "me/skill#8")]
 
     def test_an_old_list_that_cannot_be_read_stops_the_command(self, pytester):
         pytester.path.joinpath("known.json").write_text("no json")

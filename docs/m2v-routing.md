@@ -52,11 +52,25 @@ A session that records no check is not gated. Under `pytest-xdist` each worker h
 
 ## The list of known misroutes
 
+The list is a debt with a plan. It is not a list of accepted exceptions. Each row names the issue that plans its repair, because a row without a plan stays for ever and the list only grows. One issue can cover several rows with the same cause.
+
 `ovoscope known-misroutes` runs the suite five times, each time in a new process, and writes the requests that go wrong:
 
 ```bash
 ovoscope known-misroutes test/end2end --output test/end2end/known_misroutes.json
 ```
+
+The command does not write a new row without an issue. It prints the new rows and ends with exit code 1. Open an issue for each cause, then add the rows to the file by hand, or give all of them one issue with `--issue`. A row in the file:
+
+```json
+{
+  "test": "test/end2end/test_routes.py::test_row[en-US-will it rain]",
+  "utterance": "will it rain",
+  "issue": "OpenVoiceOS/ovos-skill-weather#123"
+}
+```
+
+`issue` is `owner/repo#number` or the URL of a GitHub issue. A row without it stops the run with a usage error that names the row.
 
 Name the list in the pytest configuration, as a path from the pytest rootdir:
 
@@ -78,7 +92,11 @@ The key of a request is its pytest node id and its utterance. Give each parametr
 
 The command keeps a request that goes wrong in some runs only under `unstable`. Neither result of an unstable request fails a run. Look for the cause before you commit one, because the prototype pipeline gives the same route on each boot when the locale files and the package versions are the same. The command writes no list when a test fails, because that test can stop before its routing check.
 
-The command prints each row that it adds to the old list or removes from it. Read the added rows before you commit: each one is a request that the suite accepts as wrong from then on.
+The command prints each row that it adds to the old list or removes from it.
+
+### Closed issues
+
+When `GH_TOKEN` or `GITHUB_TOKEN` is set and GitHub answers, the summary of the run and the command name the rows whose issue is closed. The repair did not reach these requests, or the issue was closed too early. This message does not fail the run. Without a token or a network there is no message.
 
 ### When the engine changes
 

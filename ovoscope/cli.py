@@ -755,8 +755,20 @@ def _build_parser() -> argparse.ArgumentParser:
     p_known.add_argument(
         "--output", "-o", default="test/end2end/known_misroutes.json", metavar="PATH",
         help="List to write (default: test/end2end/known_misroutes.json).")
+    p_known.add_argument(
+        "--issue", type=_issue_reference, metavar="OWNER/REPO#NUMBER",
+        help="Issue that plans the repair of every new row. Without it, the "
+             "command prints the new rows and does not write them.")
 
     return parser
+
+
+def _issue_reference(value: str) -> str:
+    from ovoscope.routing import issue_reference
+    try:
+        return issue_reference(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(str(exc)) from exc
 
 
 def cmd_known_misroutes(args: argparse.Namespace) -> int:
@@ -764,7 +776,7 @@ def cmd_known_misroutes(args: argparse.Namespace) -> int:
 
     Each run is a new process, so each one boots and trains again. A run with
     a failing test writes no list, because that test may have stopped before
-    its routing check.
+    its routing check. A new row without an issue is printed, not written.
     """
     import subprocess
     import tempfile
@@ -773,11 +785,11 @@ def cmd_known_misroutes(args: argparse.Namespace) -> int:
     from ovoscope.routing import KnownMisroutes
 
     try:
-        old = KnownMisroutes.load(args.output).rows()
+        old = KnownMisroutes.load(args.output)
     except FileNotFoundError:
-        old = set()
+        old = KnownMisroutes(frozenset())
     except (OSError, ValueError, KeyError, TypeError) as exc:
-        print(f"ERROR: cannot read the old list {args.output}: {exc!r}. "
+        print(f"ERROR: cannot read the old list {args.output}: {exc!s}. "
               f"Correct it or remove it.", file=sys.stderr)
         return 1
     runs = []
@@ -803,16 +815,34 @@ def cmd_known_misroutes(args: argparse.Namespace) -> int:
     if not any(runs):
         print("ERROR: the suite made no routing check, no list written", file=sys.stderr)
         return 1
-    known = KnownMisroutes.from_runs(runs)
-    known.write(args.output)
+    found = KnownMisroutes.from_runs(runs)
     print(f"{len(set().union(*runs))} requests in {args.runs} runs: "
-          f"{len(known.misroutes)} always wrong, {len(known.unstable)} unstable")
-    new = known.rows()
-    for change, rows in (("added", new - old), ("removed", old - new)):
+          f"{len(found.misroutes)} always wrong, {len(found.unstable)} unstable")
+    issues = dict(old.issues)
+    if args.issue:
+        for request in found.misroutes | found.unstable:
+            issues.setdefault(request, args.issue)
+    known = found.with_issues(issues)
+    known.write(args.output)
+    before, after = old.rows(), known.rows()
+    for change, rows in (("added", after - before), ("removed", before - after)):
         for kind, test, utterance in sorted(rows):
             print(f"  {change} {kind}: {test} {utterance!r}")
     print(f"Wrote {args.output}. The pytest configuration must have "
           f"ovoscope_known_misroutes = {args.output}")
+    for line in known.closed():
+        print(f"  closed issue {line}")
+    unplanned = found.rows() - known.rows()
+    if unplanned:
+        print(f"ERROR: {len(unplanned)} new rows have no issue and are not on the "
+              f"list. Open an issue for each cause. Then add the rows by hand with "
+              f"their issue, or give all of them one issue with --issue:",
+              file=sys.stderr)
+        for kind, test, utterance in sorted(unplanned):
+            row = json.dumps({"test": test, "utterance": utterance, "issue": ""},
+                             ensure_ascii=False)
+            print(f"  {kind}: {row}", file=sys.stderr)
+        return 1
     return 0
 
 

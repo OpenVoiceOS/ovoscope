@@ -301,11 +301,13 @@ harness drives that real backend through a real `AudioService` (see
 [Driving a Real OCP Backend](#driving-a-real-ocp-backend)) instead of the default
 `MockOCPBackend`.
 
-**Control methods** (each emits the corresponding bus message + `time.sleep(0.05)`):
+**Control methods.** Each emits the corresponding bus message. `play()` then waits
+until the player is idle, and raises `TimeoutError` after `timeout` seconds. The
+others wait 50 ms:
 
 | Method | Bus message emitted |
 |---|---|
-| `play(track: MediaEntry)` | `ovos.common_play.play` |
+| `play(track: MediaEntry, timeout=10.0)` | `ovos.common_play.play` |
 | `pause()` | `ovos.common_play.pause` |
 | `resume()` | `ovos.common_play.resume` |
 | `stop()` | `ovos.common_play.stop` |
@@ -366,8 +368,8 @@ Default `track_prefixes` captures: `"ovos.common_play."`, `"ovos.audio."`.
 - **No VideoService / WebService**: Only audio playback (`PlaybackType.AUDIO`)
   is wired with a real mock backend.
 - **FakeBus is synchronous**: Handlers run in the same thread that calls
-  `bus.emit()`. The `time.sleep(0.05)` in control methods is sufficient for
-  synchronous delivery. Async or threaded handlers may need explicit waits.
+  `bus.emit()`. The player runs its commands on its own threads. After a direct
+  `bus.emit()`, wait with `harness.player.dispatcher.settle()`.
 
 ## Cross-References
 

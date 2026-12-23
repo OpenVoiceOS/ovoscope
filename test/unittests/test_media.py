@@ -546,3 +546,71 @@ class TestOCPHarnessWithoutHandlePlay:
         finally:
             if had_symbol:
                 BaseMediaService.handle_play = removed
+
+
+@pytest.mark.skipif(not _HAS_OVOS_MEDIA,
+                    reason="requires the [media] extra (ovos-media)")
+class TestPlayWaitsForThePlayer:
+    """``play()`` returns when the player has handled the request."""
+
+    URI = "http://example.com/a.mp3"
+
+    @staticmethod
+    def _track(uri):
+        from ovos_utils.ocp import MediaEntry, PlaybackType
+        return MediaEntry(uri=uri, playback=PlaybackType.AUDIO)
+
+    @pytest.fixture
+    def harness(self):
+        with OCPPlayerHarness() as h:
+            for service in (h.player.audio_service, h.player.video_service,
+                            h.player.web_service):
+                service.claimed_schemes.return_value = set()
+            yield h
+
+    def test_a_slow_player_plays_on_return(self, harness) -> None:
+        validate = harness.player.validate_stream
+
+        def slow():
+            time.sleep(0.3)
+            return validate()
+        harness.player.validate_stream = slow
+        harness.play(self._track(self.URI))
+        assert harness.player.state == PlayerState.PLAYING
+
+    @pytest.mark.parametrize("uri", [URI, "http://example.com/b.mp3"])
+    def test_a_second_track_while_playing(self, harness, uri) -> None:
+        harness.play(self._track(self.URI))
+        # no change of the player state, so no player.state report to wait for
+        reports = []
+        harness.bus.on("ovos.common_play.player.state", reports.append)
+        started = time.monotonic()
+        harness.play(self._track(uri))
+        assert time.monotonic() - started < 5
+        assert reports == []
+        assert harness.player.state == PlayerState.PLAYING
+        assert harness.player.now_playing.uri == uri
+
+    def test_a_refused_track(self, harness) -> None:
+        errors = []
+        harness.bus.on("mycroft.audio.play_sound", errors.append)
+        started = time.monotonic()
+        harness.play(self._track("library://radio/1"))
+        assert time.monotonic() - started < 5
+        assert harness.player.state == PlayerState.STOPPED
+        assert [m.data["uri"] for m in errors] == ["snd/error.mp3"]
+
+    def test_a_player_that_does_not_finish(self, harness) -> None:
+        import threading
+        release = threading.Event()
+        harness.player.dispatcher.submit(lambda: release.wait(10))
+        try:
+            with pytest.raises(TimeoutError, match="still has work 0.2s after"):
+                harness.play(self._track(self.URI), timeout=0.2)
+        finally:
+            release.set()
+
+    def test_nothing_listens_for_the_play_message(self, harness) -> None:
+        harness.bus.ee.remove_all_listeners("ovos.common_play.play")
+        with pytest.raises(RuntimeError, match="nothing listens"):
+            harness.play(self._track(self.URI))

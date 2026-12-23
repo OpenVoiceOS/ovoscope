@@ -23,6 +23,7 @@ Provides the ``ovoscope`` command with the following subcommands:
 * ``bus-coverage`` — Run fixtures and report bus handler/emitter coverage.
 * ``golden``     — Run golden-utterance rows through one MiniCroft per locale.
 * ``generate``   — Draft golden rows from a skill's ``.intent`` templates.
+* ``known-misroutes`` — Write the list of requests that m2v routes wrong.
 
 Usage::
 
@@ -40,6 +41,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import shlex
 import sys
 from typing import List, NoReturn, Optional
 
@@ -736,7 +738,72 @@ def _build_parser() -> argparse.ArgumentParser:
         help="Print per-msg-type detail rows.",
     )
 
+    # --- known-misroutes ---
+    p_known = sub.add_parser(
+        "known-misroutes",
+        help="Write the list of requests that m2v routes wrong in an end2end suite.",
+    )
+    p_known.add_argument(
+        "paths", nargs="*", default=["test/end2end"], metavar="PATH",
+        help="Test files or directories of the suite (default: test/end2end).")
+    p_known.add_argument(
+        "--pytest-args", type=shlex.split, default=[], metavar="ARGS",
+        help="Options for pytest in one string, such as --pytest-args='-n 4'.")
+    p_known.add_argument(
+        "--runs", type=_positive_int, default=5, metavar="N",
+        help="Runs of the suite, each in a new process (default: 5).")
+    p_known.add_argument(
+        "--output", "-o", default="test/end2end/known_misroutes.json", metavar="PATH",
+        help="List to write (default: test/end2end/known_misroutes.json).")
+
     return parser
+
+
+def cmd_known_misroutes(args: argparse.Namespace) -> int:
+    """Run an end2end suite several times and list what m2v routes wrong.
+
+    Each run is a new process, so each one boots and trains again. A run with
+    a failing test writes no list, because that test may have stopped before
+    its routing check.
+    """
+    import subprocess
+    import tempfile
+    from pathlib import Path
+
+    from ovoscope.routing import KnownMisroutes
+
+    runs = []
+    with tempfile.TemporaryDirectory() as tmp:
+        outcomes = Path(tmp) / "outcomes.json"
+        for number in range(1, args.runs + 1):
+            print(f"run {number} of {args.runs}", flush=True)
+            result = subprocess.run(
+                [sys.executable, "-m", "pytest", *args.paths, *args.pytest_args,
+                 "-o", "ovoscope_known_misroutes=", "-o", "ovoscope_min_routing_rate=0",
+                 # one word: pytest takes a separate path that exists for a test
+                 # path, and moves the rootdir and with it the node ids
+                 f"--ovoscope-routing-outcomes={outcomes}"],
+                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                encoding="utf-8", errors="replace")
+            if result.returncode:
+                print(result.stdout)
+                print(f"ERROR: pytest ended with exit code {result.returncode}, "
+                      f"no list written", file=sys.stderr)
+                return 1
+            rows = json.loads(outcomes.read_text(encoding="utf-8"))
+            runs.append({(test, utterance): right for test, utterance, right in rows})
+    if not any(runs):
+        print("ERROR: the suite made no routing check, no list written", file=sys.stderr)
+        return 1
+    known = KnownMisroutes.from_runs(runs)
+    known.write(args.output)
+    print(f"{len(set().union(*runs))} requests in {args.runs} runs: "
+          f"{len(known.misroutes)} always wrong, {len(known.unstable)} unstable")
+    for test, utterance in sorted(known.unstable):
+        print(f"  unstable: {test} {utterance!r}")
+    print(f"Wrote {args.output}. The pytest configuration must have "
+          f"ovoscope_known_misroutes = {args.output}")
+    return 0
 
 
 # ---------------------------------------------------------------------------
@@ -758,6 +825,7 @@ def main() -> None:
         "validate": cmd_validate,
         "coverage": cmd_coverage,
         "bus-coverage": cmd_bus_coverage,
+        "known-misroutes": cmd_known_misroutes,
     }
 
     handler = dispatch.get(args.command)

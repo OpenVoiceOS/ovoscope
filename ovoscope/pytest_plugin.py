@@ -160,6 +160,23 @@ def pytest_addoption(parser):
               "ovoscope.routing.TALLY that reached their intent on m2v. "
               "Below it the session exits non-zero. Default: 0.8."),
     )
+    parser.addini(
+        "ovoscope_known_misroutes",
+        type="string",
+        default="",
+        help=("Path from the rootdir to the list of known misroutes that "
+              "`ovoscope known-misroutes` writes. With it, a misroute that "
+              "is not on the list fails its test, and a listed request that "
+              "routes right fails the session."),
+    )
+    group.addoption(
+        "--ovoscope-routing-outcomes",
+        action="store",
+        default=None,
+        metavar="PATH",
+        help=("Write the result of every request checked by "
+              "ovoscope.routing.TALLY to PATH, as JSON."),
+    )
 
 
 @pytest.fixture(scope="class")
@@ -489,14 +506,18 @@ def pytest_pycollect_makemodule(module_path, parent):
     return collector
 
 
+@pytest.hookimpl(tryfirst=True)
 def pytest_collection_modifyitems(config, items):
-    """In tolerant mode, mark every intent-case test as ``xfail(strict=False)``.
+    """Compare the known misroutes with the collected tests.
+
+    In tolerant mode, also mark every intent-case test as ``xfail(strict=False)``.
 
     That lets the suite measure per-case routing accuracy without forcing
     every CI run to be green only when 100% of cases match. The aggregate
     gate (``--ovoscope-accuracy-min`` / ``--ovoscope-accuracy-baseline``)
     is the real blocker.
     """
+    _note_stale_misroutes(config, items)
     if not config.getoption("--ovoscope-accuracy-tolerant"):
         return
     for item in items:
@@ -844,27 +865,68 @@ def _min_routing_rate(config) -> float:
     return rate
 
 
+def _known_misroutes(config):
+    """The list that the ``ovoscope_known_misroutes`` ini value names, or None."""
+    from ovoscope.routing import KnownMisroutes
+    value = config.getini("ovoscope_known_misroutes")
+    if not value:
+        return None
+    try:
+        return KnownMisroutes.load(config.rootpath / value)
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        raise pytest.UsageError(f"ovoscope_known_misroutes: cannot read {value!r}: "
+                                f"{exc!r}") from exc
+
+
 def pytest_configure(config):
-    """Read the routing gate's minimum once, so a bad value stops the run early."""
+    """Read the routing gate's settings once, so a bad value stops the run early."""
+    from ovoscope.routing import TALLY
     config._ovoscope_min_routing_rate = _min_routing_rate(config)
+    TALLY.known = _known_misroutes(config)
 
 
 def _routing_summary(terminalreporter, config):
     """The routing rate of the checks recorded in ``ovoscope.routing.TALLY``."""
-    from ovoscope.routing import TALLY
-    if not TALLY.total:
+    from ovoscope.routing import TALLY, engine_versions
+    if not TALLY.outcomes and not TALLY.stale:
         return
     min_rate = config._ovoscope_min_routing_rate
     tr = terminalreporter
     tr.write_sep("=", "ovoscope m2v routing rate")
-    tr.write_line(f"{len(TALLY.hits)}/{TALLY.total} = {TALLY.rate:.1%} of the "
-                  f"routing checks went right (gate {min_rate:.0%})")
+    if TALLY.total:
+        tr.write_line(f"{len(TALLY.hits)}/{TALLY.total} = {TALLY.rate:.1%} of the "
+                      f"routing checks went right (gate {min_rate:.0%})")
     for miss in TALLY.misses:
         tr.write_line(f"  miss {miss}")
     failure = TALLY.failure(min_rate)
     if failure:
         tr.write_sep("!", "ovoscope routing gate FAILED")
         tr.write_line(f"  - {failure}")
+    changed = TALLY.known_failures()
+    if changed:
+        tr.write_sep("!", "ovoscope known misroutes CHANGED")
+        for line in changed:
+            tr.write_line(f"  - {line}")
+        if TALLY.known.engine != engine_versions():
+            tr.write_line(f"The list was written with {TALLY.known.engine}, "
+                          f"this run has {engine_versions()}.")
+        tr.write_line("Correct the locale files or the row. When the change is "
+                      "right, write the list again: ovoscope known-misroutes")
+
+
+def _note_stale_misroutes(config, items):
+    """Find the listed tests that are gone, before -k and -m drop any test."""
+    from ovoscope.routing import TALLY
+    # a "file::test" argument collects a part of a file, so an absent test proves nothing
+    if TALLY.known is None or any("::" in arg for arg in config.args):
+        return
+    collected = {item.nodeid for item in items}
+    files = {nodeid.split("::")[0] for nodeid in collected}
+    listed = {test for test, _ in TALLY.known.misroutes | TALLY.known.unstable}
+    TALLY.stale = sorted(
+        test for test in listed - collected
+        if test.split("::")[0] in files
+        or not (config.rootpath / test.split("::")[0]).exists())
 
 
 def pytest_terminal_summary(terminalreporter, exitstatus, config):  # noqa: ARG001
@@ -963,9 +1025,22 @@ def pytest_sessionfinish(session, exitstatus):  # noqa: ARG001
     if hasattr(session.config, "workeroutput"):
         # a pytest-xdist worker hands its checks to the controller, which gates the whole run
         session.config.workeroutput["ovoscope_routing"] = {
-            "hits": TALLY.hits, "misses": TALLY.misses}
-    elif TALLY.failure(session.config._ovoscope_min_routing_rate) and session.exitstatus == 0:
+            "hits": TALLY.hits, "misses": TALLY.misses,
+            "outcomes": _outcome_rows(TALLY), "stale": TALLY.stale}
+        return
+    if session.exitstatus == 0 and (
+            TALLY.failure(session.config._ovoscope_min_routing_rate) or TALLY.known_failures()):
         session.exitstatus = 1
+    outcomes_path = session.config.getoption("--ovoscope-routing-outcomes")
+    if outcomes_path:
+        import json
+        with open(outcomes_path, "w", encoding="utf-8") as fh:
+            json.dump(_outcome_rows(TALLY), fh)
+
+
+def _outcome_rows(tally):
+    """The outcomes of a tally in a form that JSON and pytest-xdist can carry."""
+    return [[test, utterance, right] for (test, utterance), right in tally.outcomes.items()]
 
 
 @pytest.hookimpl(optionalhook=True)
@@ -976,3 +1051,7 @@ def pytest_testnodedown(node, error):  # noqa: ARG001
     if checks:
         TALLY.hits.extend(checks["hits"])
         TALLY.misses.extend(checks["misses"])
+        for test, utterance, right in checks["outcomes"]:
+            TALLY.add_outcome((test, utterance), right)
+        # every worker collects the whole suite, so each one hands the same list
+        TALLY.stale = checks["stale"]

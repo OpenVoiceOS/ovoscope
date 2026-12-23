@@ -1,8 +1,8 @@
 # ovoscope CLI
 
-The `ovoscope` command-line tool provides eight subcommands: golden-utterance
+The `ovoscope` command-line tool provides nine subcommands: golden-utterance
 runs on a real intent service, drafting golden rows from a skill's templates,
-and recording, replaying, diffing, validating and scanning E2E test fixtures.
+listing the known misroutes of a suite, and recording, replaying, diffing, validating and scanning E2E test fixtures.
 
 ## Installation
 
@@ -406,6 +406,26 @@ directory, a locale file that is not UTF-8 text, or an output path that cannot
 be written); 2 no rows (no `.intent` templates for the languages, a language or
 `locale/` directory that is absent, or every template skipped) or a usage error; 3 an output file exists and `--force` was not
 given.
+
+---
+
+### `ovoscope known-misroutes`: The requests that m2v routes wrong
+
+Runs an end2end suite that records its routes in `ovoscope.routing.TALLY`, and
+writes the requests that go wrong. The suite then fails on every other misroute.
+See [the list of known misroutes](m2v-routing.md#the-list-of-known-misroutes).
+
+```bash
+ovoscope known-misroutes test/end2end \
+    --runs 5 \
+    --output test/end2end/known_misroutes.json
+```
+
+Give options for pytest in one string, such as `--pytest-args='-n 4'`. A request that goes wrong in some of the runs
+only is listed as `unstable`.
+
+Exit codes: 0 list written; 1 a test failed or the suite made no routing check,
+and no list is written.
 
 ---
 

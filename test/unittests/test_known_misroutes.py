@@ -1,0 +1,181 @@
+"""A misroute that is not on the list of known misroutes fails the run."""
+import json
+import sys
+
+import pytest
+
+SUITE = """
+import pytest
+from ovoscope.routing import TALLY
+
+# (row id, utterance, the intent it reaches)
+ROWS = {rows!r}
+
+
+@pytest.mark.parametrize("row", ROWS, ids=[r[0] for r in ROWS])
+def test_row(row):
+    TALLY.assert_routed(row[1], "skill.me:right", ["skill.me:" + row[2]])
+"""
+NEGATIVE = """
+from ovoscope.routing import TALLY
+
+
+def test_negative():
+    TALLY.assert_not_routed("sing", ["skill.me:right"], ["skill.me:{got}"])
+"""
+CONFIG = "[pytest]\novoscope_known_misroutes = known.json\novoscope_min_routing_rate = 0\n"
+
+
+def _row(row_id, utterance):
+    return {"test": f"test_suite.py::test_row[{row_id}]", "utterance": utterance}
+
+
+@pytest.fixture
+def run(pytester):
+    """Run a suite of rows against a list, in a process of its own."""
+    def _run(suite, *args, misroutes=(), unstable=(), engine=None):
+        pytester.makeini(CONFIG)
+        pytester.path.joinpath("known.json").write_text(json.dumps(
+            {"engine": engine or {}, "misroutes": list(misroutes), "unstable": list(unstable)}))
+        if not isinstance(suite, str):
+            suite = SUITE.format(rows=suite)
+        pytester.makepyfile(test_suite=suite)
+        return pytester.runpytest_subprocess(*args)
+    return _run
+
+
+class TestTheList:
+
+    def test_a_new_misroute_fails_its_test(self, run):
+        result = run([("a", "sun", "right"), ("b", "rain", "wrong")])
+        result.assert_outcomes(passed=1, failed=1)
+        assert result.ret == 1
+        result.stdout.fnmatch_lines(["*'rain'*not a known misroute*",
+                                     "*new misroute: test_suite.py::test_row?b? 'rain'"])
+
+    def test_a_known_misroute_skips(self, run):
+        result = run([("a", "sun", "right"), ("b", "rain", "wrong")],
+                     misroutes=[_row("b", "rain")])
+        result.assert_outcomes(passed=1, skipped=1)
+        assert result.ret == 0
+
+    def test_a_known_misroute_that_routes_right_fails_the_session(self, run):
+        result = run([("a", "sun", "right")], misroutes=[_row("a", "sun")])
+        result.assert_outcomes(passed=1)
+        assert result.ret == 1
+        result.stdout.fnmatch_lines(
+            ["*it routes right: test_suite.py::test_row?a? 'sun'"])
+
+    @pytest.mark.parametrize("got", ["right", "wrong"])
+    def test_an_unstable_row_never_fails(self, run, got):
+        assert run([("a", "sun", got)], unstable=[_row("a", "sun")]).ret == 0
+
+    def test_one_utterance_in_two_locales_is_two_requests(self, run):
+        rows = [("pt-PT", "chove", "wrong"), ("pt-BR", "chove", "wrong")]
+        result = run(rows, misroutes=[_row("pt-PT", "chove")])
+        result.assert_outcomes(skipped=1, failed=1)
+
+    @pytest.mark.parametrize("got, listed, status", [
+        ("right", False, 1), ("right", True, 0), ("other", True, 1)])
+    def test_a_negative_row_is_listed_in_both_directions(self, run, got, listed, status):
+        entry = {"test": "test_suite.py::test_negative", "utterance": "sing"}
+        result = run(NEGATIVE.format(got=got), misroutes=[entry] if listed else [])
+        assert result.ret == status
+
+    def test_a_row_that_did_not_run_does_not_fail(self, run):
+        rows = [("a", "sun", "right"), ("b", "rain", "wrong")]
+        assert run(rows, "-k", "a", misroutes=[_row("b", "rain")]).ret == 0
+
+    @pytest.mark.parametrize("args", [(), ("-k", "a"), ("-n", "2")])
+    def test_a_listed_row_that_is_gone_fails_the_session(self, run, args):
+        result = run([("a", "sun", "right")], *args, misroutes=[_row("b", "rain")])
+        assert result.ret == 1
+        result.stdout.fnmatch_lines(["*there is no such test: test_suite.py::test_row?b?"])
+
+    def test_a_run_of_one_row_does_not_look_for_the_others(self, run):
+        rows = [("a", "sun", "right"), ("b", "rain", "wrong")]
+        assert run(rows, "test_suite.py::test_row[a]", misroutes=[_row("b", "rain")]).ret == 0
+
+    def test_xdist_workers_hand_their_outcomes_to_the_controller(self, run):
+        result = run([("a", "sun", "right"), ("b", "rain", "right")], "-n", "2",
+                     misroutes=[_row("a", "sun")])
+        assert result.ret == 1
+        result.stdout.fnmatch_lines(["*it routes right: *'sun'"])
+
+    def test_another_engine_version_is_named(self, run):
+        result = run([("a", "sun", "wrong")], engine={"ovos-m2v-pipeline": "0.0.1"})
+        result.stdout.fnmatch_lines(["*list was written with*0.0.1*"])
+
+    @pytest.mark.parametrize("content", [None, "no json", "[]", "{}"])
+    def test_a_list_that_cannot_be_read_stops_the_run(self, pytester, content):
+        pytester.makeini(CONFIG)
+        if content is not None:
+            pytester.path.joinpath("known.json").write_text(content)
+        result = pytester.runpytest_subprocess()
+        assert result.ret == pytest.ExitCode.USAGE_ERROR
+        result.stderr.fnmatch_lines(["*ovoscope_known_misroutes: cannot read*"])
+
+    def test_without_a_list_a_misroute_skips(self, pytester):
+        pytester.makepyfile(test_suite=SUITE.format(
+            rows=[("a", "sun", "right")] * 4 + [("b", "rain", "wrong")]))
+        result = pytester.runpytest_subprocess()
+        result.assert_outcomes(passed=4, skipped=1)
+        assert result.ret == 0
+
+
+# "snow" is wrong in the first run only
+FLAPPING = """
+import pathlib
+from ovoscope.routing import TALLY
+
+COUNT = pathlib.Path(__file__).with_name("count")
+
+
+def test_always():
+    TALLY.assert_routed("chuva não", "skill.me:right", ["skill.me:wrong"])
+
+
+def test_sometimes():
+    first = not COUNT.exists()
+    COUNT.touch()
+    TALLY.assert_routed("snow", "skill.me:right", ["skill.me:" + ("wrong" if first else "right")])
+
+
+def test_never():
+    TALLY.assert_routed("sun", "skill.me:right", ["skill.me:right"])
+"""
+
+
+class TestTheCommand:
+
+    def _command(self, pytester, *args):
+        return pytester.run(sys.executable, "-m", "ovoscope.cli", "known-misroutes", *args)
+
+    def test_it_lists_the_wrong_and_the_unstable_requests(self, pytester):
+        pytester.makepyfile(test_suite=FLAPPING)
+        result = self._command(pytester, "--runs", "2", "-o", "known.json", "test_suite.py")
+        assert result.ret == 0
+        result.stdout.fnmatch_lines(["3 requests in 2 runs: 1 always wrong, 1 unstable"])
+        data = json.loads(pytester.path.joinpath("known.json").read_text(encoding="utf-8"))
+        assert data["misroutes"] == [
+            {"test": "test_suite.py::test_always", "utterance": "chuva não"}]
+        assert data["unstable"] == [
+            {"test": "test_suite.py::test_sometimes", "utterance": "snow"}]
+
+    def test_it_replaces_the_list_that_the_suite_uses(self, run, pytester):
+        run([("a", "sun", "right"), ("b", "rain", "wrong")], misroutes=[_row("a", "sun")])
+        assert self._command(pytester, "--runs", "1", "-o", "known.json", "test_suite.py",
+                             "--pytest-args=-k 'a or b'").ret == 0
+        data = json.loads(pytester.path.joinpath("known.json").read_text(encoding="utf-8"))
+        assert data["misroutes"] == [_row("b", "rain")]
+
+    @pytest.mark.parametrize("suite, reason", [
+        ("def test_bad():\n    assert False\n", "*pytest ended with exit code 1*"),
+        ("def test_ok():\n    pass\n", "*made no routing check*"),
+    ])
+    def test_a_run_that_says_nothing_about_routes_writes_no_list(self, pytester, suite, reason):
+        pytester.makepyfile(test_suite=suite)
+        result = self._command(pytester, "--runs", "1", "-o", "known.json", "test_suite.py")
+        assert result.ret == 1
+        result.stderr.fnmatch_lines([reason])
+        assert not pytester.path.joinpath("known.json").exists()

@@ -2,12 +2,17 @@
 
 `ovoscope.routing` runs a skill's end2end suite on the m2v prototype pipeline and gates the suite on its routing rate.
 
-## Why a rate and not one assertion per request
+## Two gates
 
-The prototype pipeline builds its intent prototypes at boot from the skill's own `.intent` files, embedded with the published model `OpenVoiceOS/ovos-m2v-intents-multilingual`. The same request can reach a different intent on a different boot. A test that demands one exact intent for every request is therefore red by chance. The tally keeps two things apart:
+The prototype pipeline builds its intent prototypes at boot from the skill's own `.intent` files, embedded with the published model `OpenVoiceOS/ovos-m2v-intents-multilingual`. It routes some requests to a wrong intent, so a suite needs a way to live with known misroutes. The tally keeps two things apart:
 
-- whether m2v routed the request, which the session measures as a rate;
+- whether m2v routed the request, which the session gates;
 - whether the skill did the right thing once routed, which each test still asserts.
+
+There are two gates on the routes, and a suite can use both:
+
+- The [routing rate](#the-rate) limits how many requests go wrong. It does not say which ones, so a request that breaks stays unseen while the rate is above the minimum.
+- The [list of known misroutes](#the-list-of-known-misroutes) names each request that goes wrong. One new misroute fails the run.
 
 ## Boot
 
@@ -28,13 +33,13 @@ TALLY.assert_not_routed(utterance, ["my-skill.author:my_intent"], fired_types)
 
 `fired_types` are the message types the request put on the bus. Each argument can be one topic string or a collection of topics. A topic with or without the `.intent` suffix matches both forms, because older ovos-workshop releases add the suffix.
 
-When the request reaches its intent, the call returns and the test continues with its behaviour assertions. When m2v routes it elsewhere, the call raises `unittest.SkipTest`, and the skip reason names the intents it got.
+When the request reaches its intent, the call returns and the test continues with its behaviour assertions. When m2v routes it elsewhere, the call raises `unittest.SkipTest`, and the skip reason names the intents it got. With a list of known misroutes, a request that is not on the list fails its test instead.
 
 The rate is the expected routes reached, divided by those plus every misroute. A negative check that nothing claimed is not counted. A forbidden intent that fires is a misroute. A boot that routes nothing therefore cannot pass on negative checks.
 
 Write each expected intent by the handler the test then checks. When only one handler does what the test asserts, expect only that intent. A broader set turns a misroute into a behaviour failure instead of a counted miss.
 
-## The gate
+## The rate
 
 At the end of the session the ovoscope pytest plugin prints the rate and every miss. It sets a non-zero exit status when the rate is below `ovoscope_min_routing_rate`. The default is 0.8. The value must be a number from 0 to 1, or the run stops with a usage error. A skill adds its own value to its existing pytest configuration:
 
@@ -44,3 +49,35 @@ ovoscope_min_routing_rate = 0.75
 ```
 
 A session that records no check is not gated. Under `pytest-xdist` each worker hands its checks to the controller, which gates the whole run.
+
+## The list of known misroutes
+
+`ovoscope known-misroutes` runs the suite five times, each time in a new process, and writes the requests that go wrong:
+
+```bash
+ovoscope known-misroutes test/end2end --output test/end2end/known_misroutes.json
+```
+
+Name the list in the pytest configuration, as a path from the pytest rootdir:
+
+```toml
+[tool.pytest.ini_options]
+ovoscope_known_misroutes = "test/end2end/known_misroutes.json"
+```
+
+A suite without this value has no list, and only the rate gates it. With the value, the list is strict in both directions:
+
+| Request | Not on the list | On the list |
+|---|---|---|
+| routes right | passes | fails the session |
+| routes wrong | fails its test | skips its test |
+
+A listed test that the suite does not have also fails the session. A run with `-k` checks only the requests that it runs. A list that is absent or cannot be read stops the run with a usage error.
+
+The key of a request is its pytest node id and its utterance. Give each parametrized row an id made of its locale and its utterance. A positional id such as `row12` changes when a row is added before it.
+
+The command keeps a request that goes wrong in some runs only under `unstable`. Neither result of an unstable request fails a run. Look for the cause before you commit one, because the prototype pipeline gives the same route on each boot when the locale files and the package versions are the same. The command writes no list when a test fails, because that test can stop before its routing check.
+
+### When the engine changes
+
+The list holds the versions of `ovos-m2v-pipeline` and `model2vec` that it was written with. A release of the engine can move a route when no file of the skill changed. The summary then names both sets of versions. Read the changed requests, then write the list again.

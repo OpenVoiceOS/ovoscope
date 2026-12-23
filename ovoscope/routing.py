@@ -1,15 +1,17 @@
 """End2end suites on the m2v prototype pipeline, gated by a routing rate.
 
 The m2v prototype pipeline builds its intent prototypes at boot from the
-skills' own ``.intent`` files, embedded with the published model. It gives
-some requests a different intent on each boot, so an end2end test that
-demands one exact intent per request is red by chance. A suite on this
-pipeline instead records every routing check in :data:`TALLY`:
+skills' own ``.intent`` files, embedded with the published model, and it
+routes some requests to a wrong intent. A suite on this pipeline records
+every routing check in :data:`TALLY`:
 
 - a request that reaches the expected intent keeps its test, and the test
   goes on to assert what the skill does;
 - a request that m2v routes elsewhere skips its test, and the skip names
   the intents it got;
+- with a list of known misroutes (the ``ovoscope_known_misroutes`` ini
+  value), only a request on the list skips. Any other misroute fails its
+  test, and a listed request that routes right fails the session;
 - at the end of the session the ovoscope pytest plugin fails the run when
   the routing rate is below the ``ovoscope_min_routing_rate`` ini value
   (default 0.8).
@@ -26,7 +28,12 @@ Usage::
     ...
     TALLY.assert_routed(utterance, "my-skill.author:my_intent", fired_types)
 """
-from typing import Iterable, List, Optional, Set, Union
+import dataclasses
+import json
+import os
+from importlib import metadata
+from pathlib import Path
+from typing import Dict, FrozenSet, Iterable, List, Optional, Set, Tuple, Union
 from unittest import SkipTest
 
 from ovos_spec_tools import canonical_intent_topic
@@ -36,13 +43,18 @@ from ovoscope import (M2V_PROTOTYPE_PIPELINE, M2V_PUBLISHED_MODEL, MiniCroft,
 from ovoscope.golden_minicroft import warm_m2v_models
 
 __all__ = ["PIPELINE", "DEFAULT_MIN_ROUTING_RATE", "RoutingTally", "TALLY",
-           "get_prototype_minicroft"]
+           "KnownMisroutes", "get_prototype_minicroft"]
 
 PIPELINE: List[str] = list(M2V_PROTOTYPE_PIPELINE)
 DEFAULT_MIN_ROUTING_RATE = 0.8
 UNMATCHED = "ovos.intent.unmatched"
 
 Topics = Union[str, Iterable[str]]
+#: a checked request: the pytest node id and the utterance. The utterance is
+#: not enough, because two locales can share it.
+Request = Tuple[str, str]
+#: the packages that decide a route, recorded in the list of known misroutes
+ENGINE_PACKAGES = ("ovos-m2v-pipeline", "model2vec")
 
 
 def get_prototype_minicroft(skill_ids: Union[List[str], str],
@@ -75,12 +87,73 @@ def _routed_to(fired: Set[str]) -> List[str]:
                   or (":" in t and not t.startswith("recognizer_loop:")))
 
 
+def engine_versions() -> Dict[str, str]:
+    """The installed version of each package in :data:`ENGINE_PACKAGES`."""
+    versions = {}
+    for package in ENGINE_PACKAGES:
+        try:
+            versions[package] = metadata.version(package)
+        except metadata.PackageNotFoundError:
+            versions[package] = "absent"
+    return versions
+
+
+@dataclasses.dataclass(frozen=True)
+class KnownMisroutes:
+    """The requests of a suite that m2v is known to route wrong.
+
+    ``misroutes`` went wrong in every run that wrote the list. ``unstable``
+    went wrong in some of them, so neither result of these fails a run.
+    """
+    misroutes: FrozenSet[Request]
+    unstable: FrozenSet[Request] = frozenset()
+    engine: Dict[str, str] = dataclasses.field(default_factory=dict)
+
+    @classmethod
+    def from_runs(cls, runs: List[Dict[Request, bool]]) -> "KnownMisroutes":
+        """The list for the outcomes of several runs of one suite."""
+        wrong = [{r for r, right in run.items() if not right} for run in runs]
+        right = [{r for r, right in run.items() if right} for run in runs]
+        ever_wrong, ever_right = set().union(*wrong), set().union(*right)
+        return cls(frozenset(ever_wrong - ever_right),
+                   frozenset(ever_wrong & ever_right), engine_versions())
+
+    @classmethod
+    def load(cls, path: Union[str, Path]) -> "KnownMisroutes":
+        data = json.loads(Path(path).read_text(encoding="utf-8"))
+        misroutes, unstable = (
+            frozenset((entry["test"], entry["utterance"]) for entry in data[key])
+            for key in ("misroutes", "unstable"))
+        return cls(misroutes, unstable, data["engine"])
+
+    def write(self, path: Union[str, Path]) -> None:
+        def entries(requests):
+            return [{"test": test, "utterance": utterance}
+                    for test, utterance in sorted(requests)]
+        data = {"engine": self.engine, "misroutes": entries(self.misroutes),
+                "unstable": entries(self.unstable)}
+        Path(path).write_text(
+            json.dumps(data, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+
+
+def _request(utterance: str) -> Request:
+    # pytest sets "<node id> (call)"; the variable is absent outside pytest
+    test = os.environ.get("PYTEST_CURRENT_TEST", "").rsplit(" (", 1)[0]
+    return test, utterance
+
+
 class RoutingTally:
     """The routing checks an end2end session made, and which went right."""
 
     def __init__(self):
         self.hits: List[str] = []
         self.misses: List[str] = []
+        #: whether every check of a request went right, clean negatives included
+        self.outcomes: Dict[Request, bool] = {}
+        #: the known misroutes of the suite, None when it has no list
+        self.known: Optional[KnownMisroutes] = None
+        #: listed tests that the collected test files do not have
+        self.stale: List[str] = []
 
     @property
     def total(self) -> int:
@@ -92,16 +165,27 @@ class RoutingTally:
         nothing was recorded."""
         return len(self.hits) / self.total if self.total else None
 
+    def add_outcome(self, request: Request, right: bool) -> None:
+        """Note one check of ``request``; one wrong check makes it wrong."""
+        self.outcomes[request] = self.outcomes.get(request, True) and right
+
     def miss(self, utterance: str, detail: str) -> None:
-        """Count a misroute and skip the calling test."""
+        """Count a misroute, then skip the calling test, or fail it when the
+        suite has a list of known misroutes and this request is not on it."""
         self.misses.append(f"{utterance!r}: {detail}")
-        raise SkipTest(f"m2v routed {utterance!r} wrong: {detail}")
+        request = _request(utterance)
+        self.add_outcome(request, False)
+        reason = f"m2v routed {utterance!r} wrong: {detail}"
+        if self.known and request not in self.known.misroutes | self.known.unstable:
+            raise AssertionError(f"{reason} (not a known misroute)")
+        raise SkipTest(reason)
 
     def record(self, utterance: str, routed: bool, detail: str) -> None:
         """Count one expected route; skip the calling test when it missed."""
         if not routed:
             self.miss(utterance, detail)
         self.hits.append(utterance)
+        self.add_outcome(_request(utterance), True)
 
     def assert_routed(self, utterance: str, expected: Topics,
                       types: Topics) -> None:
@@ -124,6 +208,7 @@ class RoutingTally:
         claimed = _topics(forbidden) & _topics(types)
         if claimed:
             self.miss(utterance, f"{sorted(claimed)} claimed it")
+        self.add_outcome(_request(utterance), True)
 
     def failure(self, min_rate: float) -> Optional[str]:
         """Why the session fails the routing gate, or None when it passes."""
@@ -132,9 +217,25 @@ class RoutingTally:
         return (f"{self.rate:.1%} of {self.total} routing checks went right "
                 f"on m2v, below {min_rate:.0%}")
 
+    def known_failures(self) -> List[str]:
+        """How the session differs from its list of known misroutes."""
+        if self.known is None:
+            return []
+        listed = self.known.misroutes | self.known.unstable
+        wrong = {r for r, right in self.outcomes.items() if not right}
+        right = set(self.outcomes) - wrong
+        failures = [f"new misroute: {test} {utterance!r}"
+                    for test, utterance in sorted(wrong - listed)]
+        failures += [f"listed as a misroute, but it routes right: {test} {utterance!r}"
+                     for test, utterance in sorted(right & self.known.misroutes)]
+        failures += [f"listed, but there is no such test: {test}" for test in self.stale]
+        return failures
+
     def clear(self) -> None:
         self.hits.clear()
         self.misses.clear()
+        self.outcomes.clear()
+        self.stale.clear()
 
 
 TALLY = RoutingTally()

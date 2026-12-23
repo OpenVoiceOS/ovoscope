@@ -68,6 +68,7 @@ _DOCS_FILES = [
     "docs/index.md",
     "docs/intent-cases.md",
     "docs/listener.md",
+    "docs/lost-context.md",
     "docs/media-provider-testing.md",
     "docs/media-testing.md",
     "docs/minicroft.md",

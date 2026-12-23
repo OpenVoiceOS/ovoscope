@@ -18,8 +18,7 @@ def code_blocks(page, language):
 
 
 @pytest.mark.timeout(180)
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="ovoscope#278")
-@pytest.mark.parametrize("page", ["SKILL.md"])
+@pytest.mark.parametrize("page", ["SKILL.md", "docs/lost-context.md"])
 def test_python_blocks_pass_as_one_test_file(page, tmp_path):
     test_file = tmp_path / "test_page.py"
     test_file.write_text("\n".join(code_blocks(page, "python")), encoding="utf-8")
@@ -28,7 +27,6 @@ def test_python_blocks_pass_as_one_test_file(page, tmp_path):
     assert run.returncode == 0, run.stdout[-3000:]
 
 
-@pytest.mark.xfail(strict=True, raises=SystemExit, reason="ovoscope#278")
 @pytest.mark.parametrize("page", ["SKILL.md"])
 def test_ovoscope_commands_parse(page):
     shell = "\n".join(code_blocks(page, "bash")).replace("\\\n", " ")

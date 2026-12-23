@@ -1,5 +1,174 @@
 # Changelog
 
+## [1.16.4a2](https://github.com/OpenVoiceOS/ovoscope/tree/1.16.4a2) (2026-12-07)
+
+[Full Changelog](https://github.com/OpenVoiceOS/ovoscope/compare/1.16.3a1...1.16.4a2)
+
+**Merged pull requests:**
+
+- test: a player that ends two tracks on one stop passes the stop checks [\#267](https://github.com/OpenVoiceOS/ovoscope/pull/267) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
+- fix: ovoscope generate reads a repeated language one time and names an absent language or checkout [\#266](https://github.com/OpenVoiceOS/ovoscope/pull/266) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
+
+## [1.16.3a1](https://github.com/OpenVoiceOS/ovoscope/tree/1.16.3a1) (2026-12-07)
+
+[Full Changelog](https://github.com/OpenVoiceOS/ovoscope/compare/1.16.2a1...1.16.3a1)
+
+**Merged pull requests:**
+
+- fix: ovoscope generate reports a bad argument, path or locale file with a message [\#263](https://github.com/OpenVoiceOS/ovoscope/pull/263) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
+
+## [1.16.2a1](https://github.com/OpenVoiceOS/ovoscope/tree/1.16.2a1) (2026-12-07)
+
+[Full Changelog](https://github.com/OpenVoiceOS/ovoscope/compare/1.16.1a1...1.16.2a1)
+
+**Merged pull requests:**
+
+- fix: the media stop checks reject a late TRACK\_START [\#261](https://github.com/OpenVoiceOS/ovoscope/pull/261) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
+
+## [1.16.1a1](https://github.com/OpenVoiceOS/ovoscope/tree/1.16.1a1) (2026-12-07)
+
+[Full Changelog](https://github.com/OpenVoiceOS/ovoscope/compare/1.16.0a1...1.16.1a1)
+
+**Merged pull requests:**
+
+- fix: the media harness follows the template rule for a stop before the start [\#259](https://github.com/OpenVoiceOS/ovoscope/pull/259) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
+
+## [1.16.0a1](https://github.com/OpenVoiceOS/ovoscope/tree/1.16.0a1) (2026-12-07)
+
+[Full Changelog](https://github.com/OpenVoiceOS/ovoscope/compare/1.15.0a1...1.16.0a1)
+
+**Merged pull requests:**
+
+- feat\(generate\): ovoscope generate, golden rows drafted from a skill's .intent files [\#256](https://github.com/OpenVoiceOS/ovoscope/pull/256) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
+
+## [1.15.0a1](https://github.com/OpenVoiceOS/ovoscope/tree/1.15.0a1) (2026-12-07)
+
+[Full Changelog](https://github.com/OpenVoiceOS/ovoscope/compare/1.14.0a1...1.15.0a1)
+
+**Merged pull requests:**
+
+- feat\(media\): shared fake players for MediaBackend tests [\#254](https://github.com/OpenVoiceOS/ovoscope/pull/254) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
+
+## [1.14.0a1](https://github.com/OpenVoiceOS/ovoscope/tree/1.14.0a1) (2026-12-07)
+
+[Full Changelog](https://github.com/OpenVoiceOS/ovoscope/compare/1.13.3a1...1.14.0a1)
+
+**Merged pull requests:**
+
+- feat\(media\): conformance harness checks for stop, pause, replay and a failed start [\#249](https://github.com/OpenVoiceOS/ovoscope/pull/249) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
+
+## [1.13.3a1](https://github.com/OpenVoiceOS/ovoscope/tree/1.13.3a1) (2026-12-07)
+
+[Full Changelog](https://github.com/OpenVoiceOS/ovoscope/compare/1.13.2a1...1.13.3a1)
+
+**Merged pull requests:**
+
+- fix: the capture ignore list is exact again; both\_spellings expands it [\#250](https://github.com/OpenVoiceOS/ovoscope/pull/250) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
+
+## [1.13.2a1](https://github.com/OpenVoiceOS/ovoscope/tree/1.13.2a1) (2026-12-06)
+
+[Full Changelog](https://github.com/OpenVoiceOS/ovoscope/compare/1.13.1a1...1.13.2a1)
+
+**Merged pull requests:**
+
+- fix: an ignored topic is ignored under both of its spellings [\#247](https://github.com/OpenVoiceOS/ovoscope/pull/247) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
+
+## [1.13.1a1](https://github.com/OpenVoiceOS/ovoscope/tree/1.13.1a1) (2026-12-06)
+
+[Full Changelog](https://github.com/OpenVoiceOS/ovoscope/compare/1.13.0a3...1.13.1a1)
+
+**Merged pull requests:**
+
+- fix: expect the dropped ERROR in the uriless-error mutation test [\#245](https://github.com/OpenVoiceOS/ovoscope/pull/245) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
+
+## [1.13.0a3](https://github.com/OpenVoiceOS/ovoscope/tree/1.13.0a3) (2026-12-05)
+
+[Full Changelog](https://github.com/OpenVoiceOS/ovoscope/compare/1.13.0a2...1.13.0a3)
+
+**Merged pull requests:**
+
+- test: the keep-src rule is checked by its outcome, not by a spy on the call [\#197](https://github.com/OpenVoiceOS/ovoscope/pull/197) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
+
+## [1.13.0a2](https://github.com/OpenVoiceOS/ovoscope/tree/1.13.0a2) (2026-12-05)
+
+[Full Changelog](https://github.com/OpenVoiceOS/ovoscope/compare/1.13.0a1...1.13.0a2)
+
+**Merged pull requests:**
+
+- test: wait for the player state instead of sleeping [\#186](https://github.com/OpenVoiceOS/ovoscope/pull/186) ([JarbasAl](https://github.com/JarbasAl))
+
+## [1.13.0a1](https://github.com/OpenVoiceOS/ovoscope/tree/1.13.0a1) (2026-12-03)
+
+[Full Changelog](https://github.com/OpenVoiceOS/ovoscope/compare/1.12.2a1...1.13.0a1)
+
+**Merged pull requests:**
+
+- feat: add MediaBackend v2 conformance harness [\#237](https://github.com/OpenVoiceOS/ovoscope/pull/237) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
+
+## [1.12.2a1](https://github.com/OpenVoiceOS/ovoscope/tree/1.12.2a1) (2026-12-03)
+
+[Full Changelog](https://github.com/OpenVoiceOS/ovoscope/compare/1.12.1a1...1.12.2a1)
+
+**Merged pull requests:**
+
+- fix: drive factory-built backends through the MediaBackend v2 API [\#238](https://github.com/OpenVoiceOS/ovoscope/pull/238) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
+
+## [1.12.1a1](https://github.com/OpenVoiceOS/ovoscope/tree/1.12.1a1) (2026-10-27)
+
+[Full Changelog](https://github.com/OpenVoiceOS/ovoscope/compare/1.12.0a3...1.12.1a1)
+
+**Merged pull requests:**
+
+- fix: boot the m2v prototype pipeline as its low stage only [\#234](https://github.com/OpenVoiceOS/ovoscope/pull/234) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
+
+## [1.12.0a3](https://github.com/OpenVoiceOS/ovoscope/tree/1.12.0a3) (2026-10-26)
+
+[Full Changelog](https://github.com/OpenVoiceOS/ovoscope/compare/1.12.0a2...1.12.0a3)
+
+**Merged pull requests:**
+
+- ci: grant pull-requests: write to the coverage pages workflow [\#232](https://github.com/OpenVoiceOS/ovoscope/pull/232) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
+
+## [1.12.0a2](https://github.com/OpenVoiceOS/ovoscope/tree/1.12.0a2) (2026-10-25)
+
+[Full Changelog](https://github.com/OpenVoiceOS/ovoscope/compare/1.12.0a1...1.12.0a2)
+
+**Merged pull requests:**
+
+- test: check the wait\_for\_trained opt-out on a trainer that never answers [\#230](https://github.com/OpenVoiceOS/ovoscope/pull/230) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
+
+## [1.12.0a1](https://github.com/OpenVoiceOS/ovoscope/tree/1.12.0a1) (2026-10-25)
+
+[Full Changelog](https://github.com/OpenVoiceOS/ovoscope/compare/1.11.3a1...1.12.0a1)
+
+**Merged pull requests:**
+
+- feat: routing tally and gate for end2end suites on m2v prototype [\#228](https://github.com/OpenVoiceOS/ovoscope/pull/228) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
+
+## [1.11.3a1](https://github.com/OpenVoiceOS/ovoscope/tree/1.11.3a1) (2026-10-22)
+
+[Full Changelog](https://github.com/OpenVoiceOS/ovoscope/compare/1.11.2a1...1.11.3a1)
+
+**Merged pull requests:**
+
+- fix: report a test module that fails to import [\#226](https://github.com/OpenVoiceOS/ovoscope/pull/226) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
+
+## [1.11.2a1](https://github.com/OpenVoiceOS/ovoscope/tree/1.11.2a1) (2026-10-01)
+
+[Full Changelog](https://github.com/OpenVoiceOS/ovoscope/compare/1.11.1a1...1.11.2a1)
+
+**Merged pull requests:**
+
+- fix\(golden\): a machine-drafted row that names no real resource is a miss [\#215](https://github.com/OpenVoiceOS/ovoscope/pull/215) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
+
+## [1.11.1a1](https://github.com/OpenVoiceOS/ovoscope/tree/1.11.1a1) (2026-09-26)
+
+[Full Changelog](https://github.com/OpenVoiceOS/ovoscope/compare/1.11.0a2...1.11.1a1)
+
+**Merged pull requests:**
+
+- fix: let the player asserts wait for the bus instead of reading once [\#218](https://github.com/OpenVoiceOS/ovoscope/pull/218) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
+
 ## [1.11.0a2](https://github.com/OpenVoiceOS/ovoscope/tree/1.11.0a2) (2026-09-26)
 
 [Full Changelog](https://github.com/OpenVoiceOS/ovoscope/compare/1.11.0a1...1.11.0a2)
@@ -214,145 +383,73 @@
 
 [Full Changelog](https://github.com/OpenVoiceOS/ovoscope/compare/1.6.14a1...1.6.15a1)
 
-**Merged pull requests:**
-
-- fix: module-level skips no longer abort test collection [\#152](https://github.com/OpenVoiceOS/ovoscope/pull/152) ([JarbasAl](https://github.com/JarbasAl))
-
 ## [1.6.14a1](https://github.com/OpenVoiceOS/ovoscope/tree/1.6.14a1) (2026-09-01)
 
 [Full Changelog](https://github.com/OpenVoiceOS/ovoscope/compare/1.6.13a2...1.6.14a1)
-
-**Merged pull requests:**
-
-- fix: end capture on the utterance's terminal bus signals [\#150](https://github.com/OpenVoiceOS/ovoscope/pull/150) ([JarbasAl](https://github.com/JarbasAl))
 
 ## [1.6.13a2](https://github.com/OpenVoiceOS/ovoscope/tree/1.6.13a2) (2026-09-01)
 
 [Full Changelog](https://github.com/OpenVoiceOS/ovoscope/compare/1.6.13a1...1.6.13a2)
 
-**Merged pull requests:**
-
-- docs: rewrite README in Simplified Technical English [\#119](https://github.com/OpenVoiceOS/ovoscope/pull/119) ([JarbasAl](https://github.com/JarbasAl))
-
 ## [1.6.13a1](https://github.com/OpenVoiceOS/ovoscope/tree/1.6.13a1) (2026-08-31)
 
 [Full Changelog](https://github.com/OpenVoiceOS/ovoscope/compare/1.6.12a1...1.6.13a1)
-
-**Merged pull requests:**
-
-- fix: get\_minicroft leaks MiniCroft on BaseException during boot [\#134](https://github.com/OpenVoiceOS/ovoscope/pull/134) ([JarbasAl](https://github.com/JarbasAl))
 
 ## [1.6.12a1](https://github.com/OpenVoiceOS/ovoscope/tree/1.6.12a1) (2026-08-18)
 
 [Full Changelog](https://github.com/OpenVoiceOS/ovoscope/compare/1.6.11a1...1.6.12a1)
 
-**Merged pull requests:**
-
-- fix: drop the tolerant playlist patch from the media harness [\#146](https://github.com/OpenVoiceOS/ovoscope/pull/146) ([JarbasAl](https://github.com/JarbasAl))
-
 ## [1.6.11a1](https://github.com/OpenVoiceOS/ovoscope/tree/1.6.11a1) (2026-08-16)
 
 [Full Changelog](https://github.com/OpenVoiceOS/ovoscope/compare/1.6.10a1...1.6.11a1)
-
-**Merged pull requests:**
-
-- fix: make OCPPlayerHarness tolerate ovos-media dropping GUI and per-namespace bus surfaces [\#144](https://github.com/OpenVoiceOS/ovoscope/pull/144) ([JarbasAl](https://github.com/JarbasAl))
 
 ## [1.6.10a1](https://github.com/OpenVoiceOS/ovoscope/tree/1.6.10a1) (2026-08-16)
 
 [Full Changelog](https://github.com/OpenVoiceOS/ovoscope/compare/1.6.9a1...1.6.10a1)
 
-**Merged pull requests:**
-
-- fix: harness duck/unduck emit spec audio-output topics [\#142](https://github.com/OpenVoiceOS/ovoscope/pull/142) ([JarbasAl](https://github.com/JarbasAl))
-
 ## [1.6.9a1](https://github.com/OpenVoiceOS/ovoscope/tree/1.6.9a1) (2026-08-15)
 
 [Full Changelog](https://github.com/OpenVoiceOS/ovoscope/compare/1.6.8a1...1.6.9a1)
-
-**Merged pull requests:**
-
-- fix: assert canonical suffixless intent ids in intent\_cases [\#140](https://github.com/OpenVoiceOS/ovoscope/pull/140) ([JarbasAl](https://github.com/JarbasAl))
 
 ## [1.6.8a1](https://github.com/OpenVoiceOS/ovoscope/tree/1.6.8a1) (2026-08-13)
 
 [Full Changelog](https://github.com/OpenVoiceOS/ovoscope/compare/1.6.7a1...1.6.8a1)
 
-**Merged pull requests:**
-
-- fix: raise clear TypeError for bare-string expected\_messages [\#138](https://github.com/OpenVoiceOS/ovoscope/pull/138) ([JarbasAl](https://github.com/JarbasAl))
-
 ## [1.6.7a1](https://github.com/OpenVoiceOS/ovoscope/tree/1.6.7a1) (2026-08-13)
 
 [Full Changelog](https://github.com/OpenVoiceOS/ovoscope/compare/1.6.6a1...1.6.7a1)
-
-**Merged pull requests:**
-
-- fix: accept canonical spec topics in captured-stream assertions [\#136](https://github.com/OpenVoiceOS/ovoscope/pull/136) ([JarbasAl](https://github.com/JarbasAl))
 
 ## [1.6.6a1](https://github.com/OpenVoiceOS/ovoscope/tree/1.6.6a1) (2026-08-11)
 
 [Full Changelog](https://github.com/OpenVoiceOS/ovoscope/compare/1.6.5a1...1.6.6a1)
 
-**Merged pull requests:**
-
-- fix: drain pyee listeners before teardown to avoid reentrant-\_\_del\_\_ deadlock [\#132](https://github.com/OpenVoiceOS/ovoscope/pull/132) ([JarbasAl](https://github.com/JarbasAl))
-
 ## [1.6.5a1](https://github.com/OpenVoiceOS/ovoscope/tree/1.6.5a1) (2026-08-11)
 
 [Full Changelog](https://github.com/OpenVoiceOS/ovoscope/compare/1.6.4a1...1.6.5a1)
-
-**Merged pull requests:**
-
-- fix: resolve unbounded get\_response\(\) hang on FakeBus [\#130](https://github.com/OpenVoiceOS/ovoscope/pull/130) ([JarbasAl](https://github.com/JarbasAl))
 
 ## [1.6.4a1](https://github.com/OpenVoiceOS/ovoscope/tree/1.6.4a1) (2026-08-02)
 
 [Full Changelog](https://github.com/OpenVoiceOS/ovoscope/compare/1.6.3a2...1.6.4a1)
 
-**Merged pull requests:**
-
-- fix: MiniCroft boots against older ovos-core SkillManager \(backwards compat\) [\#128](https://github.com/OpenVoiceOS/ovoscope/pull/128) ([JarbasAl](https://github.com/JarbasAl))
-
 ## [1.6.3a2](https://github.com/OpenVoiceOS/ovoscope/tree/1.6.3a2) (2026-07-31)
 
 [Full Changelog](https://github.com/OpenVoiceOS/ovoscope/compare/1.6.3a1...1.6.3a2)
-
-**Merged pull requests:**
-
-- docs: gui-testing.md matches the exact-match assertion semantics [\#125](https://github.com/OpenVoiceOS/ovoscope/pull/125) ([JarbasAl](https://github.com/JarbasAl))
 
 ## [1.6.3a1](https://github.com/OpenVoiceOS/ovoscope/tree/1.6.3a1) (2026-07-31)
 
 [Full Changelog](https://github.com/OpenVoiceOS/ovoscope/compare/1.6.2a2...1.6.3a1)
 
-**Merged pull requests:**
-
-- fix: Han audit round 2 — SkillApi retention, accuracy gate, false-green assertions, race windows [\#123](https://github.com/OpenVoiceOS/ovoscope/pull/123) ([JarbasAl](https://github.com/JarbasAl))
-
 ## [1.6.2a2](https://github.com/OpenVoiceOS/ovoscope/tree/1.6.2a2) (2026-07-31)
 
 [Full Changelog](https://github.com/OpenVoiceOS/ovoscope/compare/1.6.2a1...1.6.2a2)
-
-**Merged pull requests:**
-
-- docs: close the documentation audit gaps \(Han audit round 1\) [\#121](https://github.com/OpenVoiceOS/ovoscope/pull/121) ([JarbasAl](https://github.com/JarbasAl))
 
 ## [1.6.2a1](https://github.com/OpenVoiceOS/ovoscope/tree/1.6.2a1) (2026-07-31)
 
 [Full Changelog](https://github.com/OpenVoiceOS/ovoscope/compare/1.6.1a1...1.6.2a1)
 
-**Merged pull requests:**
-
-- fix: Han audit round 1 — teardown safety, session isolation, harness lifecycle [\#118](https://github.com/OpenVoiceOS/ovoscope/pull/118) ([JarbasAl](https://github.com/JarbasAl))
-
 ## [1.6.1a1](https://github.com/OpenVoiceOS/ovoscope/tree/1.6.1a1) (2026-07-24)
 
 [Full Changelog](https://github.com/OpenVoiceOS/ovoscope/compare/1.6.0a1...1.6.1a1)
-
-**Merged pull requests:**
-
-- fix: restore SessionManager.bus when MiniCroft stops [\#116](https://github.com/OpenVoiceOS/ovoscope/pull/116) ([JarbasAl](https://github.com/JarbasAl))
 
 ## [1.6.0a1](https://github.com/OpenVoiceOS/ovoscope/tree/1.6.0a1) (2026-07-16)
 
@@ -366,17 +463,9 @@
 
 [Full Changelog](https://github.com/OpenVoiceOS/ovoscope/compare/1.4.0a1...1.5.0a1)
 
-**Merged pull requests:**
-
-- feat: add a pipeline\_id filter to End2EndTest [\#112](https://github.com/OpenVoiceOS/ovoscope/pull/112) ([JarbasAl](https://github.com/JarbasAl))
-
 ## [1.4.0a1](https://github.com/OpenVoiceOS/ovoscope/tree/1.4.0a1) (2026-06-29)
 
 [Full Changelog](https://github.com/OpenVoiceOS/ovoscope/compare/1.3.0a1...1.4.0a1)
-
-**Merged pull requests:**
-
-- feat: skill\_id lifecycle filter + eof\_count for End2EndTest [\#110](https://github.com/OpenVoiceOS/ovoscope/pull/110) ([JarbasAl](https://github.com/JarbasAl))
 
 ## [1.3.0a1](https://github.com/OpenVoiceOS/ovoscope/tree/1.3.0a1) (2026-06-29)
 

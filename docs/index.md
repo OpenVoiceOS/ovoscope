@@ -4,18 +4,21 @@
 | Document | Description |
 |---|---|
 | [usage-guide.md](usage-guide.md) | **Start here**: tutorial: from zero to your first end2end test |
-| [cli.md](cli.md) | `ovoscope` command-line tool: record, run, diff, validate, coverage |
+| [cli.md](cli.md) | `ovoscope` command-line tool: record, run, diff, validate, coverage, golden, generate |
 | [ci-integration.md](ci-integration.md) | Wiring ovoscope into GitHub Actions CI with gh-automations |
 | [minicroft.md](minicroft.md) | `MiniCroft`: in-process skill runtime |
 | [capture-session.md](capture-session.md) | `CaptureSession`: message capture during a test |
 | [end2end-test.md](end2end-test.md) | `End2EndTest`: full test runner reference |
 | [e2e-pipeline-harness.md](e2e-pipeline-harness.md) | `E2EPipelineHarness`, `wait_for_match`, `make_utterance_message`: testing a single pipeline plugin (Adapt/Padatious/...) against raw bus messages |
 | [intent-cases.md](intent-cases.md) | `IntentCase`, `register_intent_case_tests`: file-based intent test cases (`.intent.test`) with per-pipeline-family generated tests |
+| [m2v-routing.md](m2v-routing.md) | `get_prototype_minicroft`, `TALLY`: end2end suites on the m2v prototype pipeline, gated by a routing rate |
 | [multi-engine-golden.md](multi-engine-golden.md) | `run_golden_suite`, `build_engine_intents`, `assert_gates`: golden-utterance corpus scored against Padatious/Padacioso/Nebulento (gating) and Model2Vec's `m2v-prototype` (informational), with arena-shaped prediction rows |
 | [pydantic-integration.md](pydantic-integration.md) | Using `ovos-pydantic-models` with OvoScope |
 | [audio-testing.md](audio-testing.md) | `AudioServiceHarness`, `PlaybackServiceHarness`: testing audio services |
 | [media-testing.md](media-testing.md) | `OCPPlayerHarness`, `OCPCaptureSession`, `MockOCPBackend`: testing the `ovos-media` OCP player (and driving a real OCP backend) |
 | [media-provider-testing.md](media-provider-testing.md) | `MediaProviderHarness`: testing `opm.media.provider` catalog/search plugins |
+| [media-backend-conformance.md](media-backend-conformance.md) | `MediaBackendConformanceHarness`: conformance tests for the events that a MediaBackend v2 plugin reports |
+| [media-fakes.md](media-fakes.md) | `PlayerThread`, `FakePopen`, `FakeProcess`: fake players for the tests of a MediaBackend plugin |
 | [ocp.md](ocp.md) | `OCPTest`: testing legacy OCP search skills (`@ocp_search`) |
 | [phal.md](phal.md) | `MiniPHAL`, `PHALTest`: testing PHAL plugins without physical hardware |
 | [listener.md](listener.md) | `MiniListener`, `get_mini_listener`, `ListenerTest`, `MockVADEngine`, `MockHotWordEngine`, `VADTest`, `WakeWordTest`: testing audio transformer plugins, STT pipeline, VAD, and wake-word |

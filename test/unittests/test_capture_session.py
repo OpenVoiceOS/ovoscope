@@ -18,7 +18,7 @@ from ovos_bus_client.message import Message
 from ovos_utils.fakebus import FakeBus
 from ovos_utils.log import LOG
 
-from ovoscope import CaptureSession
+from ovoscope import CaptureSession, both_spellings
 
 
 class TestCaptureSession(unittest.TestCase):
@@ -86,6 +86,24 @@ class TestCaptureSession(unittest.TestCase):
         types = [m.msg_type for m in msgs]
         self.assertNotIn("test.noise", types)
         self.assertIn("test.signal", types)
+
+    def test_capture_ignores_a_listed_topic_by_exact_name(self):
+        """An ignore list names exact topics: the other spelling of a migrating
+        topic is kept, so a test can ignore the legacy twin and assert the spec
+        message. `both_spellings` expands a list to ignore both."""
+        legacy, spec = "mycroft.stop", "ovos.stop"
+        cases = [([legacy], [spec]), ([spec], [legacy]), (both_spellings([legacy]), [])]
+        for listed, kept in cases:
+            with self.subTest(listed=listed):
+                self.mc = SimpleNamespace(bus=FakeBus(modernize=False, emit_legacy=False))
+                self.addCleanup(self.mc.bus.close)
+                cs = CaptureSession(self.mc, eof_msgs=["test.eof"], ignore_messages=listed)
+                self._emit_after(0.05, Message(legacy))
+                self._emit_after(0.10, Message(spec))
+                self._emit_after(0.15, Message("test.eof"))
+                cs.capture(Message("test.trigger"), timeout=3)
+                self.assertEqual([m.msg_type for m in cs.finish()],
+                                 ["test.trigger"] + kept + ["test.eof"])
 
     def test_capture_eof_stops_collection(self):
         """Messages emitted after the EOF must not be captured."""

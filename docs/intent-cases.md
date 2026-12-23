@@ -20,6 +20,12 @@ test/end2end/cases/
 
 `#` comments and blank lines are ignored in `.test` files.
 
+To start from the skill's own templates instead of an empty folder,
+`ovoscope generate --skill <id> --format intent-cases --out test/end2end/cases`
+writes one `<Intent>.intent.test` per intent, each opening with a comment
+that marks it as generated (see [cli.md](cli.md#ovoscope-generate-golden-rows-drafted-from-a-skills-templates)).
+Edit them and add your own phrasings; `no_match.test` stays hand-written.
+
 ## Usage
 
 One call, in a test module owned by the skill:
@@ -80,8 +86,9 @@ routing, using `End2EndTest` under the hood.
   `AssertionError` up front if `case.intent` has no entry in `handlers`.
 
 `ignore_messages` defaults to `DEFAULT_IGNORE_MESSAGES` (`"speak"`,
-`"mycroft.audio.play_sound"`, `"ovos.common_play.stop.response"`) — message
-types that are noisy or non-deterministic and should not be asserted on.
+`"mycroft.audio.play_sound"`, `"ovos.common_play.stop.response"`, each under
+its legacy and its spec name) — message types that are noisy or
+non-deterministic and should not be asserted on.
 
 ## `register_intent_case_tests(target_globals, *, skill_id, handlers, cases_dir, pipelines=None, ignore_messages=None, timeout=30, m2v_warmup=10.0) -> Dict[str, type]`
 Create per-pipeline `TestCase` classes in `target_globals` (pass `globals()`

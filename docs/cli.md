@@ -1,8 +1,8 @@
 # ovoscope CLI
 
-The `ovoscope` command-line tool provides seven subcommands: golden-utterance
-runs on a real intent service, and recording, replaying, diffing, validating
-and scanning E2E test fixtures.
+The `ovoscope` command-line tool provides eight subcommands: golden-utterance
+runs on a real intent service, drafting golden rows from a skill's templates,
+and recording, replaying, diffing, validating and scanning E2E test fixtures.
 
 ## Installation
 
@@ -211,7 +211,7 @@ ovoscope golden --rows 'test/end2end/*.jsonl' --skill my-skill.openvoiceos \
 | Preset | Boots |
 |--------|-------|
 | `repo` | The checkout's own list, `[tool.ovoscope] pipeline` in its `pyproject.toml`. When the checkout declares none, MiniCroft's lean default (stop, converse, adapt, padatious, padacioso, fallback). |
-| `m2v-prototype` | Prototype mode alone (`M2V_PROTOTYPE_PIPELINE`) on the published model `OpenVoiceOS/ovos-m2v-intents-multilingual`. Every label the skill registers is served from its own `.intent` files; no classifier, no label mask. |
+| `m2v-prototype` | Prototype mode alone, its low stage only (`M2V_PROTOTYPE_PIPELINE`), on the published model `OpenVoiceOS/ovos-m2v-intents-multilingual`. Every label the skill registers is served from its own `.intent` files; no classifier, no label mask. |
 | `m2v-dual` | The classifier and prototype mode side by side (`M2V_DUAL_PIPELINE`) on the published model, prototype first at every tier, the classifier's label list masked from the prototype stage. |
 
 Both m2v presets boot through `get_m2v_minicroft`, so the model, the label
@@ -257,12 +257,155 @@ it, and it grants nothing new: whoever can set it can already set
 
 The scoreboard records `preset` and `pipeline` beside the counts.
 
+A machine-drafted row that misses is a coverage gap only when the name it
+expects is a resource the skill ships for that row's locale. A row that
+names a resource nobody ships is a defect in the row, and it stays a miss
+that says which name is missing.
+A row that `ovoscope generate` wrote (`"source": "generated"`) is never a
+coverage gap: its sentence is a sample of the skill's own template, so a miss
+is a failure.
+
+The runner reads the resource names from the skill's own tree alone. The tree
+is `<root>/locale/<lang>` **and every directory below it**, which is how the
+loader reads it: OVOS-INTENT-2 §2 lets a skill author group resources in
+subdirectories of the language directory, and the names those subdirectories
+carry mean nothing. `<root>` is the directory the loaded skill
+READS its resources from: its `res_dir`, which is the directory the skill
+class came from unless the skill was built with `resources_dir=`. A skill that
+sets `resources_dir` keeps its locale tree there and its `root_dir` holds
+none, so the runner follows `res_dir`. That directory gets the same two checks
+as the root: a `resources_dir` outside `--checkout`, or one under a
+`site-packages`, `dist-packages`, `.venv` or `venv` directory inside it, is
+refused with exit 3. The names in such a tree cannot be shown to be this
+checkout's own source, and reading them lets a gold row that names a resource
+this checkout does not ship pass. Nothing under
+a sibling directory of `<root>` belongs to the skill, so a `.venv`, a vendored
+second skill under the checkout, and a second skill sitting beside this one all
+answer for that skill and never for this one.
+
+Where the runner cannot tell which directory the loaded class came from it
+widens the search to every package directory beside `<root>` rather than
+narrowing it, because over-reading makes a wrong gold row pass while
+under-reading makes a right one fail. It logs a warning naming the skill
+whenever it does, so a run that read a neighbour's tree says so.
+
+A label the run fired is proof the name is real, for the locale that fired
+it alone. An Adapt intent built in code ships no resource file.
+
 Exit codes: 0 every row matched; 1 a miss; 2 no row loaded; 3 the skill did
-not load from `--checkout`; 4 every row was `needs_manual`; 5 the run could
-not boot. Exit 5 covers every boot path: the preset check before the run,
-and the boot itself, with or without a preset. A boot failure is never
-exit 1, because exit 1 is a corpus miss and a failed boot measured
-nothing.
+not load from `--checkout`, or reads its resources from outside it; 4 every
+row was `needs_manual`; 5 the run could
+not boot; 6 every measured row was a coverage gap. Exit 5 covers every boot
+path: the preset check before the run, and the boot itself, with or without
+a preset. A boot failure is never exit 1, because exit 1 is a corpus miss
+and a failed boot measured nothing. Exit 6 is not exit 4: exit 4 says the
+corpus is empty of measurable rows, and exit 6 says the rows were measured
+and each one waits for a native speaker. The `COVERAGE GAP` lines name
+them.
+
+---
+
+### `ovoscope generate`: Golden rows drafted from a skill's templates
+
+Most skills ship no golden file, but every skill that registers Padatious
+intents already says what it was trained on. `generate` reads the checkout's
+`locale/<lang>/*.intent` and `*.entity` files and writes rows that
+`ovoscope golden` runs, so a skill without a golden file can still be tested
+(`cli.py:cmd_generate`, `ovoscope/generate.py`).
+
+```bash
+ovoscope generate --skill ovos-skill-hello-world.openvoiceos --checkout . \
+    --lang en-us --out generated_en-US.jsonl
+ovoscope golden --rows generated_en-US.jsonl \
+    --skill ovos-skill-hello-world.openvoiceos --checkout .
+
+# the same sentences as editable intent-case files
+ovoscope generate --skill my-skill.openvoiceos --format intent-cases \
+    --out test/end2end/cases
+```
+
+| Flag | Default | Description |
+|------|---------|-------------|
+| `--skill` | **required** | The skill id every row carries (its entry point name). |
+| `--checkout` | `.` | The checkout to read `locale/` from. |
+| `--lang` | all | Language to draft for; repeat or comma-separate. |
+| `--out` | stdout | The `.jsonl` file, or the cases directory for `--format intent-cases`. |
+| `--format` | `golden` | `golden`: `golden_utterances*.jsonl` rows. `intent-cases`: `<out>/<lang>/<Intent>.intent.test` files. |
+| `--max-per-intent` | `10` | Most rows per intent and language. |
+| `--slot` | None | `NAME=VALUE` for a slot with no `.entity` file; repeatable. |
+| `--report` | None | JSON file with rows per intent, skipped templates and warnings. |
+| `--force` | off | Overwrite existing output files. |
+
+**How a row is made.** `ovos_spec_tools.inline_keywords` and `expand`
+(OVOS-INTENT-1) expand each template line, and
+`ovos_utils.bracket_expansion.expand_slots` fills its slots. A slot takes its
+values from its `.entity` file, then from `--slot`, then from a small table of
+defaults (by the slot's declared type, then its name: `{number}` 10,
+`{location}` london, ...). Free-text slots such as `{query}` have no default:
+give one with `--slot`.
+
+**What is skipped.** A template is skipped exactly when ovos-workshop 9.x
+drops it, that is when `expand` raises `MalformedTemplate`: adjacent slots,
+an empty sample, a slot-only line. Also skipped: a slot-only *sample* (`{x}`
+from `{x} [please]`), and a sample whose slot nothing fills. Each skip is
+printed to stderr and listed in `--report` with a stable reason id
+(`adjacent-slots`, `empty-sample`, `slot-only`, `slot-only-sample`,
+`unfilled-slot`, `malformed`). A single-branch group `(word)` is not
+skipped: ovos-spec-tools folds it to the bare word and ovos-workshop
+registers it, so its rows are generated and the template is reported as a
+`single-branch-group` warning.
+
+**The cap.** Templates can expand to thousands of sentences, so each intent
+gets at most `--max-per-intent` rows. Templates take turns: every template
+line gives one row before any gives a second, because the bugs this finds are
+per line (a line ending in a slot, a line another skill steals). Entity values
+are spread evenly over the value set. The same checkout always gives the same
+rows in the same order.
+
+**Generated is not golden.** Every row carries `"source": "generated"` and
+`"machine_generated": true`, plus the `template`, `source_file` and
+`slot_sources` it came from; `load_golden_rows` keeps these in
+`GoldenRow.provenance`. Intent-case files, which have no per-line fields,
+open with a comment saying the same. Padatious was trained on exactly these
+sentences, so a pass proves the intent is reachable: it registered, no other
+skill or pipeline stage took the sentence, and the handler ran. A generated
+row that misses is a failure, not a coverage gap: `ovoscope golden` exits 1.
+It does not
+prove the skill understands other phrasings; that still needs hand-written
+golden rows. Keep the two apart in reports.
+
+`--format intent-cases` never overwrites an existing case file without
+`--force`, since it may hold hand-written cases.
+
+**Languages.** Without `--lang`, every directory under `locale/` whose name
+has the shape of a language tag is a language. A directory such as
+`__pycache__` is not.
+
+**Repeated and absent languages.** A language given more than once, in any
+spelling (`--lang en-us --lang en-US`, or `--lang en-us,en-US`), is read one
+time under the first spelling. A requested language with no directory under
+`locale/` gives one stderr line, `WARNING: no locale directory for <lang> in
+<checkout>`, and `--report` lists it under `missing_langs`, one time under the
+first spelling given (`zz-ZZ` and `zz-zz` count as one). The other requested
+languages still generate. A checkout with no `locale/` directory gives the one
+line `WARNING: no locale directory in <checkout>`, and `missing_langs` lists
+every requested language. Without `--lang`, `missing_langs` is an empty list. A
+`--checkout` that is not a directory stops the run with `ERROR: checkout not
+found: <path>` before any read.
+
+**Paths and options.** `--max-per-intent` takes an integer of at least 1;
+`argparse` refuses any other value with a usage error. `--out` and `--report`
+create their missing parent directories. When a parent directory cannot be
+made, or the file cannot be opened, the run stops with one `ERROR:` line that
+names the path. A `.intent`, `.entity` or `.voc` file that is not UTF-8 text
+also stops the run with one `ERROR:` line that names the file, and no output
+file is written. `generate` reads no other kind of locale file.
+
+Exit codes: 0 rows written; 1 an `ERROR:` line (a checkout that is not a
+directory, a locale file that is not UTF-8 text, or an output path that cannot
+be written); 2 no rows (no `.intent` templates for the languages, a language or
+`locale/` directory that is absent, or every template skipped) or a usage error; 3 an output file exists and `--force` was not
+given.
 
 ---
 

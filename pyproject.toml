@@ -34,7 +34,9 @@ dependencies = [
     # naming it here makes the import honest rather than transitive. The floor
     # is the first release carrying the OVOS-FALLBACK-1 renames, without which
     # the default keep-src topics expand to themselves and the rule is vacuous.
-    "ovos-spec-tools>=1.12.0a1",
+    # `ovoscope generate` fills a typed slot from REGISTERED_TYPES, which has
+    # `location`, `language` and `timezone` from 1.13.0a1.
+    "ovos-spec-tools>=1.13.0a1",
     # ovoscope ships a pytest plugin (pytest11 entry point) -> pytest is a runtime
     # dependency. >=8 is required: the pytest_pycollect_makemodule hook dropped the
     # 'path' argument in pytest 8.
@@ -58,11 +60,9 @@ pydantic = ["ovos-pydantic-models>=0.1.0"]
 # ovos-spec-tools 0.10.0a1, so that is the real floor.
 audio = ["ovos-audio>=1.3.0a1", "ovos-spec-tools>=0.10.0a1"]
 # OCP / ovos-media player harnesses (ovoscope.media: OCPPlayerHarness, ...).
-# 2.0.0a9 floor: the harness targets the restructured daemon layout
-# (media_backends.audio.AudioService/BaseMediaService signatures, no in-core
-# GUI); older ovos-media has a different module layout the harness never
-# supported in practice.
-media = ["ovos-media>=2.0.0a9"]
+# 3.0.0a1 floor: the first release whose services take MediaBackend v2
+# events, which real-backend mode drives.
+media = ["ovos-media>=3.0.0a1", "ovos-plugin-manager>=3.2.4a2"]
 # MiniListener plugin_instances path (feed_audio_stream) needs the dinkum
 # AudioTransformersService. >=0.7.2a1 is the first release that allows
 # ovos-bus-client 2.x (older pins cap it <2.0.0 and conflict with ovos-core).
@@ -95,7 +95,8 @@ tts = [
 # run the full suite with nothing skipped for a missing optional dep.
 test = [
     "ovos-audio>=1.3.0a1",
-    "ovos-media>=2.0.0a9",
+    "ovos-media>=3.0.0a1",
+    "ovos-plugin-manager>=3.2.4a2",
     "ovos-dinkum-listener>=0.7.2a1",
     "ovos-pydantic-models>=0.1.0",
     "numpy",
@@ -109,6 +110,8 @@ test = [
     # test/unittests/test_audit_round*.py carry `pytest.mark.timeout`; the
     # marks do nothing unless this plugin is installed
     "pytest-timeout",
+    # test/unittests/test_routing.py runs the routing gate under xdist workers
+    "pytest-xdist",
 ]
 dev = ["ovoscope[test]"]
 

@@ -122,6 +122,7 @@ built-in stages and leaves out persona, Ollama, OCP, and m2v plugins.
 | [docs/ci-integration.md](docs/ci-integration.md) | Wiring OvoScope into GitHub Actions |
 | [docs/minicroft.md](docs/minicroft.md) | `MiniCroft` and `get_minicroft()` reference |
 | [docs/capture-session.md](docs/capture-session.md) | `CaptureSession` internals |
+| [docs/lost-context.md](docs/lost-context.md) | `lost_context` — find the messages that do not go back to the device that asked |
 | [docs/end2end-test.md](docs/end2end-test.md) | `End2EndTest` full parameter reference |
 | [docs/e2e-pipeline-harness.md](docs/e2e-pipeline-harness.md) | `E2EPipelineHarness` — testing a single pipeline plugin against raw bus messages |
 | [docs/intent-cases.md](docs/intent-cases.md) | File-based intent test cases (`.intent.test`) via `register_intent_case_tests` |

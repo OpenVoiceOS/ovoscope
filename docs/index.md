@@ -8,6 +8,7 @@
 | [ci-integration.md](ci-integration.md) | Wiring ovoscope into GitHub Actions CI with gh-automations |
 | [minicroft.md](minicroft.md) | `MiniCroft`: in-process skill runtime |
 | [capture-session.md](capture-session.md) | `CaptureSession`: message capture during a test |
+| [lost-context.md](lost-context.md) | `lost_context`, `satellite_utterance`: find the messages that do not go back to the device that asked |
 | [end2end-test.md](end2end-test.md) | `End2EndTest`: full test runner reference |
 | [e2e-pipeline-harness.md](e2e-pipeline-harness.md) | `E2EPipelineHarness`, `wait_for_match`, `make_utterance_message`: testing a single pipeline plugin (Adapt/Padatious/...) against raw bus messages |
 | [intent-cases.md](intent-cases.md) | `IntentCase`, `register_intent_case_tests`: file-based intent test cases (`.intent.test`) with per-pipeline-family generated tests |

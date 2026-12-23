@@ -2729,6 +2729,10 @@ from ovoscope.intent_cases import (  # noqa: E402,F401
     load_intent_cases,
     register_intent_case_tests,
 )
+from ovoscope.satellite import (  # noqa: E402,F401
+    lost_context,
+    satellite_utterance,
+)
 from ovoscope.e2e import (  # noqa: E402,F401
     E2EPipelineHarness,
     detach_intent,

@@ -117,4 +117,4 @@ all_messages = capture.finish()
 `End2EndTest` does this automatically when `source_message` is a list.
 
 ---
-[← MiniCroft](minicroft.md) · [Home](../README.md) · [End2EndTest →](end2end-test.md)
+[← MiniCroft](minicroft.md) · [Home](../README.md) · [Lost context →](lost-context.md)

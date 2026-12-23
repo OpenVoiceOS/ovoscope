@@ -1,188 +1,185 @@
 ---
 name: ovoscope
-description: Generate test boilerplate, run ovoscope tests, record fixtures, and validate expectations for OpenVoiceOS skills. Use when testing OVOS skills or creating test templates.
+description: Write and run end-to-end tests for OpenVoiceOS skills with ovoscope. Use when testing OVOS skills, checking which messages a skill sends, or debugging a failing ovoscope test.
 trigger: Testing OVOS skills, creating end-to-end tests, scaffolding test files, recording test fixtures
 ---
 
-# ovoscope — OVOS End-to-End Testing
+# ovoscope: end-to-end tests for OVOS
 
-**Use this skill when you are:**
-- Creating or scaffolding end-to-end tests for an OVOS skill
-- Debugging failing ovoscope tests
-- Recording live test fixtures from running skills
-- Validating test expectations against actual behavior
-- Testing skill interaction patterns (Adapt, Padatious, multi-turn, fallback, etc.)
-- Setting up CI/CD integration for skill E2E tests
+`ovoscope` runs the real intent pipeline and real skills in one process, on a `FakeBus`. It needs no audio, no network and no running OVOS. A test sends an utterance and checks the messages that come back.
 
-## Installation
+## Install and run
 
 ```bash
 pip install ovoscope
+pytest test/end2end/ -v
 ```
 
-Or in a project with `uv`:
-```bash
-uv add ovoscope
-uv run pytest test/end2end/ -v --timeout=60
-```
+Put the tests of a skill in `test/end2end/`.
 
-## Quick Reference
+## A test file
 
-### Run E2E Tests
-```bash
-pytest test/end2end/ -v --timeout=60
-```
-
-### Scaffold a Test File (Python API)
+The Python blocks on this page form one test file, in this order. It runs as it is, because it brings its own skill.
 
 ```python
-from ovoscope import End2EndTest, get_minicroft
+import pytest
 from ovos_bus_client.message import Message
-from ovos_bus_client.session import Session
+from ovos_spec_tools import SpecMessage
+from ovos_workshop.decorators import intent_handler
+from ovos_workshop.intents import IntentBuilder
+from ovos_workshop.skills.ovos import OVOSSkill
 
-SKILL_ID = "skill-id.author"
+from ovoscope import (DEFAULT_IGNORED, CaptureSession, End2EndTest, both_spellings,
+                      get_minicroft, lost_context, satellite_utterance)
 
-# Start MiniCroft with your skill
-minicroft = get_minicroft([SKILL_ID])
+SKILL_ID = "zebra-skill.example"
 
-session = Session("test-session")
-utterance = Message(
-    "recognizer_loop:utterance",
-    {"utterances": ["hello world"], "lang": "en-US"},
-    {"session": session.serialize(), "source": "A", "destination": "B"},
-)
 
-# Define and run a test. expected_messages must be Message instances (not
-# bare topic strings) — use the canonical ovos.* spec topic (OVOS-PIPELINE-1)
-# for the speak response.
-test = End2EndTest(
-    minicroft=minicroft,
-    skill_ids=[SKILL_ID],
-    source_message=utterance,
-    expected_messages=[
-        utterance,
-        Message("ovos.utterance.speak", {"utterance": "hello"}),
-    ],
-)
-test.execute()
+class ZebraSkill(OVOSSkill):
+    def initialize(self):
+        self.register_vocabulary("zebra", "Zebra")
+
+    @intent_handler(IntentBuilder("ZebraIntent").require("Zebra"))
+    def handle_zebra(self, message):
+        self.speak("it has stripes")
+
+
+@pytest.fixture(scope="module")
+def croft():
+    croft = get_minicroft([SKILL_ID], extra_skills={SKILL_ID: ZebraSkill})
+    yield croft
+    croft.stop()
 ```
 
-### Record a Fixture (CLI)
+For a skill that is installed as a plugin, remove the class and call `get_minicroft([SKILL_ID])`. The id is the name of the entry point, for example `ovos-skill-hello-world.openvoiceos`. An id that is not installed gives no error: the skill is not loaded, and nothing handles the utterance.
 
-```bash
-ovoscope record <skill_id> "<utterance>" --output fixtures/hello.json
+A `MiniCroft` changes global state of the process, so always call `stop()`.
+
+### 1. The answer reaches the device that asked
+
+Write this test for each intent. It does not check the text of the answer: the third test does.
+
+```python
+def test_no_message_loses_its_context(croft):
+    assert lost_context(croft, SKILL_ID, "zebra") == []
 ```
 
-### Bus Coverage Tracking
+`lost_context` sends the utterance as a satellite does. It returns the type of each message that lost the session or the address. It fails when the skill did not handle the utterance. See `docs/lost-context.md`.
 
-Enable bus-level message coverage to ensure your tests trigger all expected event handlers and emissions.
+### 2. Learn the sequence of messages
 
-#### CLI (via pytest)
+```python
+def test_print_the_sequence(croft):
+    capture = CaptureSession(croft)
+    capture.capture(satellite_utterance("zebra"), timeout=20)
+    messages = capture.finish()
+    assert not capture.timed_out
+    for message in messages:
+        print(message.msg_type, message.data)
+```
+
+Run it with `pytest -s`, write the expected list by hand, then delete this test.
+
+### 3. The exact messages
+
+```python
+def test_answer(croft):
+    message = satellite_utterance("zebra")
+    End2EndTest(
+        minicroft=croft,
+        skill_ids=[SKILL_ID],
+        source_message=message,
+        entry_points=[SpecMessage.UTTERANCE],
+        ignore_messages=DEFAULT_IGNORED + both_spellings([SpecMessage.AUDIO_OUTPUT_ENDED]),
+        expected_messages=[
+            message,
+            Message(f"{SKILL_ID}.activate"),
+            Message(SpecMessage.INTENT_MATCHED),
+            Message(SpecMessage.INTENT_HANDLER_START),
+            Message(f"{SKILL_ID}:ZebraIntent"),
+            Message("mycroft.skill.handler.start"),
+            Message(SpecMessage.SPEAK, {"utterance": "it has stripes"}),
+            Message("recognizer_loop:audio_output_start"),
+            Message("mycroft.skill.handler.complete"),
+            Message(SpecMessage.INTENT_HANDLER_COMPLETE),
+            Message(SpecMessage.UTTERANCE_HANDLED),
+        ],
+    ).execute(timeout=20)
+```
+
+- `expected_messages` is a list of `Message` objects, in order. Only the keys that you give in `data` and `context` are compared. `source` and `destination` are always checked.
+- The topic of an intent is `<skill_id>:<name in IntentBuilder>`. The other lines are the same for each keyword intent that speaks one time.
+- Use a `SpecMessage` member for each topic that has one. For the other topics, copy the name that the capture shows.
+- `entry_points` names the topic of the source message. All later messages are answers, so the test expects their `source` and `destination` swapped.
+- `MiniCroft` sends the end of the speech 0.1 s after each answer, so it can arrive in the next test. The list in `ignore_messages` removes it. `both_spellings` gives the `ovos.*` name and the legacy name of a topic.
+- `execute()` raises `AssertionError` on the first difference.
+
+## Calls that do not exist
+
+| Wrong | Right |
+| :--- | :--- |
+| `End2EndTest(utterance=..., skill_id=...)` | `End2EndTest(skill_ids=[...], source_message=Message(...), expected_messages=[...])` |
+| `expected_messages=["speak"]` | `expected_messages=[Message("ovos.utterance.speak")]` |
+| `test.execute(minicroft)` | `End2EndTest(minicroft=minicroft, ...).execute(timeout=20)` |
+| `with CaptureSession(minicroft) as session:` | `capture = CaptureSession(minicroft)`, then `capture.capture(message)` and `capture.finish()` |
+| `ovoscope record <skill_id> "<text>"` | `ovoscope record --skill-id <skill_id> --utterance "<text>" --output <file>` |
+
+`End2EndTest` has an argument `skill_id`. It does not load a skill. It keeps only the messages of that skill, and switches the check of `source` and `destination` off.
+
+## Pipeline
+
+The default pipeline has stop, converse, Adapt, Padatious, Padacioso and fallback. Common query, persona, OCP and m2v are not in it. Add them with `extra_pipelines`, for example `get_minicroft([...], extra_pipelines=ovoscope.COMMON_QUERY_PIPELINE)`. A plugin that is not in the pipeline never matches.
+
+## Command line
+
 ```bash
-# Enable bus coverage for the session
+# save the messages of one utterance
+ovoscope record --skill-id ovos-skill-hello-world.openvoiceos \
+    --utterance "hello world" --output hello.json
+# check the format of a file
+ovoscope validate hello.json
+# compare two files
+ovoscope diff expected.json hello.json
+```
+
+A recording holds values of its own run, for example the `utterance_id`. A test from it compares them too, and fails ([issue 279](https://github.com/OpenVoiceOS/ovoscope/issues/279)). Use a recording to read the sequence, not as a test.
+
+## Bus coverage
+
+```bash
 pytest test/end2end/ --ovoscope-bus-cov
-
-# Enable verbose mode to see exact message types
 pytest test/end2end/ --ovoscope-bus-cov --ovoscope-bus-cov-verbose
-
-# Filter by skill_id or component name (regex)
 pytest test/end2end/ --ovoscope-bus-cov --ovoscope-bus-cov-include="my-skill"
-pytest test/end2end/ --ovoscope-bus-cov --ovoscope-bus-cov-exclude="^Thread-|^__core__$"
-
-# Save the merged report to a JSON file (useful for CI)
-pytest test/end2end/ --ovoscope-bus-cov --ovoscope-bus-cov-file=coverage/bus-coverage.json
+pytest test/end2end/ --ovoscope-bus-cov --ovoscope-bus-cov-file=bus-coverage.json
 ```
 
-#### Manual Opt-in (per test)
-```python
-def test_something(self, minicroft, bus_coverage_session):
-    test = End2EndTest(..., track_bus_coverage=True)
-    test.execute()
-    # Add to the session-level collector
-    bus_coverage_session.add(test.bus_coverage_report)
-```
+The report shows which listeners of a skill ran, and which of its messages an `End2EndTest` compared.
 
-**What is tracked:**
-- **Listeners:** Which message types the skill is listening for and if they were invoked.
-- **Emitters:** Which message types the skill emitted and if they were asserted in the test.
-- **Coverage %:** Per-skill and session-wide coverage statistics.
+## When a test fails
 
-### Validate Expectations
+| Message | Cause |
+| :--- | :--- |
+| `got N messages, expected M` | The error lists the messages that arrived. An extra message is often a second answer or another engine. |
+| `source doesnt match! expected 'skills' got 'None'` | A handler made a message with a new context. Use `message.forward` or `message.reply` in the skill. |
+| `source doesnt match! expected 'sat-7' got 'skills'` | `entry_points` does not name the topic of the source message. |
+| `capture timed out` | `ovos.utterance.handled` did not arrive in time. |
+| `<skill_id> did not handle the utterance` | The skill is not loaded, another skill matched, or the intent handler raised. |
 
-```python
-from ovoscope import CaptureSession
+## More pages
 
-# Capture live interaction
-with CaptureSession(minicroft) as session:
-    minicroft.bus.emit("recognizer_loop:utterance", {"utterances": ["hello"]})
-
-# Assert captured messages match expected pattern
-assert any(msg["type"] == "speak" for msg in session.messages)
-```
-
-## Key Docs (in this repo)
-
-- **`docs/index.md`** — Conceptual model, architecture, and public API overview
-- **`docs/usage-guide.md`** — 8 test patterns (Adapt, Padatious, recording, replay, multi-turn, fallback, session state, etc.)
-- **`docs/end2end-test.md`** — `End2EndTest` parameter reference and full API
-- **`docs/minicroft.md`** — `MiniCroft` and `get_minicroft()` reference
-- **`docs/cli.md`** — CLI tool reference (`ovoscope record`, etc.)
-- **`docs/capture-session.md`** — `CaptureSession` API for recording and replaying messages
-- **`docs/ci-integration.md`** — GitHub Actions setup and CI/CD patterns
-- **`docs/listener.md`** — Testing listener/audio pipeline components
-- **`docs/phal.md`** — Testing PHAL plugin interactions
-- **`docs/gui-testing.md`** — Testing GUI interaction patterns
-- **`docs/audio-testing.md`** — Audio playback and TTS testing
-- **`docs/pipeline.md`** — Testing STT/TTS pipeline components
-- **`docs/ocp.md`** — Open Consumer Protocol (OCP) testing
-- **`docs/pydantic-integration.md`** — Using Pydantic models in test assertions
-
-## What ovoscope Does
-
-`ovoscope` is a **lightweight end-to-end testing framework** for OVOS skills. It:
-- Runs a **MiniCroft** (in-process `SkillManager`) on a `FakeBus` (no network)
-- Loads real skill plugins from entry points
-- Fires `recognizer_loop:utterance` messages and captures the full message sequence
-- Asserts expected behavior without audio, TTS, or GUI
-
-**What ovoscope does NOT cover:** PHAL plugins (use unit tests), actual audio service, STT/TTS implementations, GUI rendering, skill lifecycle hooks, internal handler logic.
-
-## Example Test File
-
-```python
-"""test/end2end/test_basic_interaction.py"""
-from ovoscope import End2EndTest, get_minicroft
-
-def test_hello_world():
-    minicroft = get_minicroft(["ovos-skill-hello-world"])
-
-    test = End2EndTest(
-        utterance="hello",
-        skill_id="ovos-skill-hello-world",
-        expected_messages=["speak", "play_sound"],
-        max_wait=5,
-    )
-
-    test.execute(minicroft)
-```
-
-## Canonical Examples
-
-- **Hello World skill**: `ovos-skill-hello-world/test/end2end/test_*.py`
-- **ovos-core**: `ovos-core/test/end2end/test_*.py`
-
-## Common Patterns
-
-See `docs/usage-guide.md` for detailed patterns:
-1. **Intent matching** (Adapt, Padatious)
-2. **Recording and replaying** fixtures
-3. **Multi-turn conversations**
-4. **Fallback handling**
-5. **Session state** persistence
-6. **Message filtering** and validation
-7. **Timeout and wait** strategies
-8. **Fixture replay** and regression testing
-
----
-
-**For more details, see the full docs in this repository.**
+| Page | Subject |
+| :--- | :--- |
+| `docs/usage-guide.md` | Test patterns for Adapt, Padatious, converse and fallback |
+| `docs/lost-context.md` | `lost_context` and `satellite_utterance` |
+| `docs/end2end-test.md` | All arguments of `End2EndTest` |
+| `docs/capture-session.md` | `CaptureSession` |
+| `docs/minicroft.md` | `MiniCroft` and `get_minicroft()` |
+| `docs/cli.md` | The `ovoscope` command |
+| `docs/bus-coverage.md` | Bus coverage |
+| `docs/ci-integration.md` | GitHub Actions |
+| `docs/gui-testing.md` | GUI messages |
+| `docs/audio-testing.md` | Audio playback and TTS |
+| `docs/listener.md`, `docs/voice-loop.md` | Listener, VAD and wake word |
+| `docs/phal.md` | PHAL plugins |
+| `docs/ocp.md`, `docs/media-testing.md` | Media search and playback |
+| `docs/pydantic-integration.md` | Typed messages |

@@ -188,4 +188,4 @@ finally:
 ```
 
 ---
-[← Capture Session](capture-session.md) · [Home](../README.md) · [Pipeline →](pipeline.md)
+[← Lost context](lost-context.md) · [Home](../README.md) · [Pipeline →](pipeline.md)

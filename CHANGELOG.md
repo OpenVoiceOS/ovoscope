@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.17.0a1](https://github.com/OpenVoiceOS/ovoscope/tree/1.17.0a1) (2026-12-23)
+
+[Full Changelog](https://github.com/OpenVoiceOS/ovoscope/compare/1.16.5a1...1.17.0a1)
+
+**Merged pull requests:**
+
+- feat: a list of known misroutes that fails CI on every other misroute [\#270](https://github.com/OpenVoiceOS/ovoscope/pull/270) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
+
 ## [1.16.5a1](https://github.com/OpenVoiceOS/ovoscope/tree/1.16.5a1) (2026-12-23)
 
 [Full Changelog](https://github.com/OpenVoiceOS/ovoscope/compare/1.16.4a2...1.16.5a1)
@@ -366,10 +374,6 @@
 ## [1.6.18a1](https://github.com/OpenVoiceOS/ovoscope/tree/1.6.18a1) (2026-09-03)
 
 [Full Changelog](https://github.com/OpenVoiceOS/ovoscope/compare/1.6.17a1...1.6.18a1)
-
-**Merged pull requests:**
-
-- fix: raise OVOSCOPE\_TRAINED\_TIMEOUT CI default from 30s to 60s [\#159](https://github.com/OpenVoiceOS/ovoscope/pull/159) ([JarbasAl](https://github.com/JarbasAl))
 
 ## [1.6.17a1](https://github.com/OpenVoiceOS/ovoscope/tree/1.6.17a1) (2026-09-03)
 

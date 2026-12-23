@@ -1,8 +1,8 @@
 # ovoscope CLI
 
-The `ovoscope` command-line tool provides eight subcommands: golden-utterance
+The `ovoscope` command-line tool provides nine subcommands: golden-utterance
 runs on a real intent service, drafting golden rows from a skill's templates,
-and recording, replaying, diffing, validating and scanning E2E test fixtures.
+listing the known misroutes of a suite, and recording, replaying, diffing, validating and scanning E2E test fixtures.
 
 ## Installation
 
@@ -406,6 +406,44 @@ directory, a locale file that is not UTF-8 text, or an output path that cannot
 be written); 2 no rows (no `.intent` templates for the languages, a language or
 `locale/` directory that is absent, or every template skipped) or a usage error; 3 an output file exists and `--force` was not
 given.
+
+---
+
+### `ovoscope known-misroutes`: The requests that m2v routes wrong
+
+Runs an end2end suite that records its routes in `ovoscope.routing.TALLY`, and
+writes the requests that go wrong. The suite then fails on every other misroute.
+See [the list of known misroutes](m2v-routing.md#the-list-of-known-misroutes).
+
+```bash
+ovoscope known-misroutes test/end2end \
+    --runs 5 \
+    --output test/end2end/known_misroutes.json \
+    --issue OpenVoiceOS/ovos-skill-weather#123
+```
+
+Each row needs an issue that plans its repair. `--issue` gives one issue to
+every new row, and a row of the old list keeps its own. Without `--issue` the
+command does not write a new row: it prints the new rows, so that you can open
+the issues first.
+
+Give options for pytest in one string, such as `--pytest-args='-n 4'`. A request that goes wrong in some of the runs
+only is listed as `unstable`. The command compares the new list with the old
+file at `--output`, and prints each row that it adds or removes.
+
+Exit codes: 0 list written; 1 a new row has no issue and is not on the list, a
+row names an issue that is closed or does not exist, or no list is written
+because a test failed, the suite made no routing check or the old list cannot be
+read.
+
+`ovoscope known-misroutes --check-issues [LIST]` runs no test. It reads the list
+(default `test/end2end/known_misroutes.json`) and asks GitHub for each issue. See
+[the check of the issues](m2v-routing.md#the-check-of-the-issues).
+
+Exit codes with `--check-issues`: 0 no closed or missing issue was found; 1 a row
+names an issue that is closed or does not exist; 2 the list cannot be read. When
+GitHub gives no answer, the command prints a warning with the number of rows that
+it did not check, and the exit code is 0.
 
 ---
 

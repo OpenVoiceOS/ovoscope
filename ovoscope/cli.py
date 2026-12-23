@@ -23,6 +23,7 @@ Provides the ``ovoscope`` command with the following subcommands:
 * ``bus-coverage`` — Run fixtures and report bus handler/emitter coverage.
 * ``golden``     — Run golden-utterance rows through one MiniCroft per locale.
 * ``generate``   — Draft golden rows from a skill's ``.intent`` templates.
+* ``known-misroutes`` — Write the list of requests that m2v routes wrong.
 
 Usage::
 
@@ -40,6 +41,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import shlex
 import sys
 from typing import List, NoReturn, Optional
 
@@ -736,7 +738,152 @@ def _build_parser() -> argparse.ArgumentParser:
         help="Print per-msg-type detail rows.",
     )
 
+    # --- known-misroutes ---
+    p_known = sub.add_parser(
+        "known-misroutes",
+        help="Write the list of requests that m2v routes wrong in an end2end suite.",
+    )
+    p_known.add_argument(
+        "paths", nargs="*", default=["test/end2end"], metavar="PATH",
+        help="Test files or directories of the suite (default: test/end2end).")
+    p_known.add_argument(
+        "--pytest-args", type=shlex.split, default=[], metavar="ARGS",
+        help="Options for pytest in one string, such as --pytest-args='-n 4'.")
+    p_known.add_argument(
+        "--runs", type=_positive_int, default=5, metavar="N",
+        help="Runs of the suite, each in a new process (default: 5).")
+    p_known.add_argument(
+        "--output", "-o", default="test/end2end/known_misroutes.json", metavar="PATH",
+        help="List to write (default: test/end2end/known_misroutes.json).")
+    p_known.add_argument(
+        "--issue", type=_issue_reference, metavar="OWNER/REPO#NUMBER",
+        help="Issue that plans the repair of every new row. Without it, the "
+             "command prints the new rows and does not write them.")
+    p_known.add_argument(
+        "--check-issues", nargs="?", metavar="LIST",
+        const="test/end2end/known_misroutes.json",
+        help="Run no test. Read LIST (default: %(const)s) and fail when a row names "
+             "an issue that is closed or does not exist.")
+
     return parser
+
+
+def _issue_reference(value: str) -> str:
+    from ovoscope.routing import issue_reference
+    try:
+        return issue_reference(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(str(exc)) from exc
+
+
+def _check_issues(known) -> int:
+    """Report the rows of *known* whose issue is not open. 1 when one is closed or missing.
+
+    An issue that GitHub gave no answer for is a warning, because an outage
+    says nothing about the list.
+    """
+    rows = known.rows_by_issue_state()
+    unknown = rows.get("unknown", [])
+    if unknown:
+        print(f"WARNING: GitHub gave no answer (no network, a rate limit or a bad "
+              f"token). {len(unknown)} of {len(known.issues)} rows were not checked.",
+              file=sys.stderr)
+    bad = [(state, row) for state in ("closed", "missing") for row in rows.get(state, [])]
+    if bad:
+        print(f"ERROR: {len(bad)} rows have no open issue. Repair the route, open the "
+              f"issue again, or name the open issue that plans the repair:",
+              file=sys.stderr)
+        for state, row in bad:
+            print(f"  {state}: {row}", file=sys.stderr)
+        return 1
+    print(f"{len(rows.get('open', []))} of {len(known.issues)} rows have an open issue")
+    return 0
+
+
+def cmd_known_misroutes(args: argparse.Namespace) -> int:
+    """Run an end2end suite several times and list what m2v routes wrong.
+
+    Each run is a new process, so each one boots and trains again. A run with
+    a failing test writes no list, because that test may have stopped before
+    its routing check. A new row without an issue is printed, not written.
+    """
+    import subprocess
+    import tempfile
+    from pathlib import Path
+
+    from ovoscope.routing import KnownMisroutes, issue_states
+
+    if args.check_issues:
+        try:
+            known = KnownMisroutes.load(args.check_issues)
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            print(f"ERROR: cannot read the list {args.check_issues}: {exc!s}", file=sys.stderr)
+            return 2
+        return _check_issues(known)
+    if args.issue:
+        state = issue_states([args.issue])[args.issue]
+        if state in ("closed", "missing"):
+            print(f"ERROR: {args.issue} is {state}. Give an open issue.", file=sys.stderr)
+            return 1
+    try:
+        old = KnownMisroutes.load(args.output)
+    except FileNotFoundError:
+        old = KnownMisroutes(frozenset())
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        print(f"ERROR: cannot read the old list {args.output}: {exc!s}. "
+              f"Correct it or remove it.", file=sys.stderr)
+        return 1
+    runs = []
+    with tempfile.TemporaryDirectory() as tmp:
+        outcomes = Path(tmp) / "outcomes.json"
+        for number in range(1, args.runs + 1):
+            print(f"run {number} of {args.runs}", flush=True)
+            result = subprocess.run(
+                [sys.executable, "-m", "pytest", *args.paths, *args.pytest_args,
+                 "-o", "ovoscope_known_misroutes=", "-o", "ovoscope_min_routing_rate=0",
+                 # one word: pytest takes a separate path that exists for a test
+                 # path, and moves the rootdir and with it the node ids
+                 f"--ovoscope-routing-outcomes={outcomes}"],
+                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                encoding="utf-8", errors="replace")
+            if result.returncode:
+                print(result.stdout)
+                print(f"ERROR: pytest ended with exit code {result.returncode}, "
+                      f"no list written", file=sys.stderr)
+                return 1
+            rows = json.loads(outcomes.read_text(encoding="utf-8"))
+            runs.append({(test, utterance): right for test, utterance, right in rows})
+    if not any(runs):
+        print("ERROR: the suite made no routing check, no list written", file=sys.stderr)
+        return 1
+    found = KnownMisroutes.from_runs(runs)
+    print(f"{len(set().union(*runs))} requests in {args.runs} runs: "
+          f"{len(found.misroutes)} always wrong, {len(found.unstable)} unstable")
+    issues = dict(old.issues)
+    if args.issue:
+        for request in found.misroutes | found.unstable:
+            issues.setdefault(request, args.issue)
+    known = found.with_issues(issues)
+    known.write(args.output)
+    before, after = old.rows(), known.rows()
+    for change, rows in (("added", after - before), ("removed", before - after)):
+        for kind, test, utterance in sorted(rows):
+            print(f"  {change} {kind}: {test} {utterance!r}")
+    print(f"Wrote {args.output}. The pytest configuration must have "
+          f"ovoscope_known_misroutes = {args.output}")
+    status = _check_issues(known)
+    unplanned = found.rows() - known.rows()
+    if unplanned:
+        print(f"ERROR: {len(unplanned)} new rows have no issue and are not on the "
+              f"list. Open an issue for each cause. Then add the rows by hand with "
+              f"their issue, or give all of them one issue with --issue:",
+              file=sys.stderr)
+        for kind, test, utterance in sorted(unplanned):
+            row = json.dumps({"test": test, "utterance": utterance, "issue": ""},
+                             ensure_ascii=False)
+            print(f"  {kind}: {row}", file=sys.stderr)
+        return 1
+    return status
 
 
 # ---------------------------------------------------------------------------
@@ -758,6 +905,7 @@ def main() -> None:
         "validate": cmd_validate,
         "coverage": cmd_coverage,
         "bus-coverage": cmd_bus_coverage,
+        "known-misroutes": cmd_known_misroutes,
     }
 
     handler = dispatch.get(args.command)

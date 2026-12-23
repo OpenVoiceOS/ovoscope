@@ -9,14 +9,17 @@ A test in the default session and without a ``source`` cannot see this fault,
 because it has nothing to lose. The functions here send the utterance as a
 satellite does: with a named session and with a device name in ``source``.
 """
-from typing import List, Union
-
 from ovos_bus_client.message import Message
 from ovos_bus_client.session import Session
 from ovos_spec_tools import SpecMessage
 
-from ovoscope import (DEFAULT_IGNORED, CaptureSession, MiniCroft,
-                      _describe_messages, both_spellings)
+from ovoscope import (
+    DEFAULT_IGNORED,
+    CaptureSession,
+    MiniCroft,
+    _describe_messages,
+    both_spellings,
+)
 
 SATELLITE_DEVICE = "sat-7"
 SATELLITE_SESSION = "abc"
@@ -41,8 +44,8 @@ def _session_id(message: Message) -> str:
     return (message.context.get("session") or {}).get("session_id") or "default"
 
 
-def lost_context(minicroft: MiniCroft, skill_id: str, utterance: Union[str, Message],
-                 lang: str = "en-US", timeout: float = 20) -> List[str]:
+def lost_context(minicroft: MiniCroft, skill_id: str, utterance: str | Message,
+                 lang: str = "en-US", timeout: float = 20) -> list[str]:
     """Send one utterance and return the types of the messages that lost its context.
 
     A message is in the list when its session is not the session of the

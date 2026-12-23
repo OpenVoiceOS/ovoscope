@@ -37,9 +37,10 @@ def _row(row_id, utterance, issue=ISSUE):
 
 
 @pytest.fixture(autouse=True)
-def no_token(monkeypatch):
+def no_github(monkeypatch):
     monkeypatch.delenv("GH_TOKEN", raising=False)
     monkeypatch.delenv("GITHUB_TOKEN", raising=False)
+    monkeypatch.setenv("GITHUB_API_URL", "http://127.0.0.1:1")
 
 
 @pytest.fixture
@@ -177,16 +178,19 @@ class TestTheList:
 
 @pytest.fixture
 def github(monkeypatch):
-    """A GitHub API where issue 7 is closed, 8 is open and 9 is not visible."""
+    """A GitHub API. Issue 6 is a pull request, 7 is closed, 8 is open, 403 is at
+    the rate limit, 410 is deleted, and the others do not exist."""
     asked = []
 
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
             asked.append((self.path, self.headers["Authorization"]))
-            state = {"7": "closed", "8": "open"}.get(self.path.rsplit("/", 1)[1])
-            self.send_response(200 if state else 404)
+            number = self.path.rsplit("/", 1)[1]
+            answer = {"6": {"state": "open", "pull_request": {}}, "7": {"state": "closed"},
+                      "8": {"state": "open"}}.get(number, {})
+            self.send_response(200 if answer else {"403": 403, "410": 410}.get(number, 404))
             self.end_headers()
-            self.wfile.write(json.dumps({"state": state}).encode())
+            self.wfile.write(json.dumps(answer).encode())
 
         def log_message(self, *args):
             pass
@@ -199,34 +203,64 @@ def github(monkeypatch):
     server.server_close()
 
 
-class TestClosedIssues:
-    ROWS = [("a", "sun", "wrong"), ("b", "rain", "wrong"), ("c", "snow", "wrong"),
-            ("d", "wind", "wrong")]
-    LISTED = [_row("a", "sun", "me/skill#9"), _row("b", "rain", "me/skill#8"),
-              _row("c", "snow"), _row("d", "wind", "https://github.com/me/skill/issues/7")]
+class TestTheCheckOfTheIssues:
 
-    def test_the_summary_names_the_rows_and_the_run_passes(self, run, github, monkeypatch):
+    @pytest.fixture
+    def check(self, pytester):
+        """Check a list with one row for each issue number."""
+        def _check(*numbers):
+            pytester.path.joinpath("known.json").write_text(json.dumps(
+                {"engine": {}, "unstable": [],
+                 "misroutes": [_row(n, f"say {n}", f"me/skill#{n}") for n in numbers]}))
+            # a test module that breaks on import, because the check must run no test
+            pytester.makepyfile(test_suite="raise SystemExit('the suite ran')")
+            return pytester.run(sys.executable, "-m", "ovoscope.cli", "known-misroutes",
+                                "--check-issues", "known.json")
+        return _check
+
+    def test_open_issues_pass(self, check, github):
+        result = check(8)
+        assert result.ret == 0
+        result.stdout.fnmatch_lines(["1 of 1 rows have an open issue"])
+
+    @pytest.mark.parametrize("number, state", [
+        (6, "missing"), (7, "closed"), (410, "missing"), (999999, "missing")])
+    def test_an_issue_that_is_not_open_fails(self, check, github, number, state):
+        result = check(8, number)
+        assert result.ret == 1
+        named = [line for line in result.stderr.lines if line.startswith("  ")]
+        assert named == [f"  {state}: me/skill#{number}: "
+                         f"test_suite.py::test_row[{number}] 'say {number}'"]
+
+    def test_without_a_network_it_warns_that_nothing_was_checked(self, check):
+        result = check(7, 8)
+        assert result.ret == 0
+        result.stderr.fnmatch_lines(["WARNING: *2 of 2 rows were not checked."])
+
+    def test_a_rate_limit_warns_and_hides_no_closed_issue(self, check, github):
+        assert check(403, 8).ret == 0
+        result = check(403, 7)
+        assert result.ret == 1
+        result.stderr.fnmatch_lines(["WARNING: *1 of 2 rows were not checked.",
+                                     "  closed: me/skill#7: *"])
+
+    @pytest.mark.parametrize("token", ["secret", None])
+    def test_the_token_is_optional(self, check, github, monkeypatch, token):
+        if token:
+            monkeypatch.setenv("GITHUB_TOKEN", token)
+        check(8)
+        assert github == [("/repos/me/skill/issues/8", token and f"Bearer {token}")]
+
+    def test_a_list_that_cannot_be_read(self, check, pytester):
+        result = pytester.run(sys.executable, "-m", "ovoscope.cli", "known-misroutes",
+                              "--check-issues", "absent.json")
+        assert result.ret == 2
+        result.stderr.fnmatch_lines(["*cannot read the list absent.json*"])
+
+    def test_the_suite_does_not_ask(self, run, github, monkeypatch):
         monkeypatch.setenv("GITHUB_TOKEN", "secret")
-        result = run(self.ROWS, misroutes=self.LISTED)
-        assert result.ret == 0
-        named = [line for line in result.stdout.lines if line.startswith("  - ")]
-        assert named == ["  - me/skill#7: test_suite.py::test_row[c] 'snow'",
-                         "  - me/skill#7: test_suite.py::test_row[d] 'wind'"]
-        assert sorted(github) == [(f"/repos/me/skill/issues/{n}", "Bearer secret")
-                                  for n in (7, 8, 9)]
-
-    def test_without_a_token_it_does_not_ask(self, run, github):
-        result = run(self.ROWS, misroutes=self.LISTED)
-        assert result.ret == 0
+        assert run([("a", "sun", "wrong")], misroutes=[_row("a", "sun")]).ret == 0
         assert github == []
-        result.stdout.no_fnmatch_line("*closed issue*")
-
-    def test_without_a_network_it_says_nothing(self, run, monkeypatch):
-        monkeypatch.setenv("GITHUB_TOKEN", "secret")
-        monkeypatch.setenv("GITHUB_API_URL", "http://127.0.0.1:1")
-        result = run(self.ROWS, misroutes=self.LISTED)
-        assert result.ret == 0
-        result.stdout.no_fnmatch_line("*closed issue*")
 
 
 # "snow" is wrong in the first run only
@@ -290,6 +324,20 @@ class TestTheCommand:
         result = self._command(pytester, "--issue", "later")
         assert result.ret == 2
         result.stderr.fnmatch_lines(["*'later' is not an issue*"])
+
+    @pytest.mark.parametrize("number, state", [(7, "closed"), (9, "missing")])
+    def test_an_issue_that_is_not_open_is_refused_before_the_runs(
+            self, pytester, github, number, state):
+        result = self._command(pytester, "--issue", f"me/skill#{number}")
+        assert result.ret == 1
+        result.stderr.fnmatch_lines([f"*me/skill#{number} is {state}*"])
+        result.stdout.no_fnmatch_line("run 1 *")
+
+    def test_an_old_row_with_a_closed_issue_fails(self, run, pytester, github):
+        run([("a", "sun", "wrong")], misroutes=[_row("a", "sun")])
+        result = self._command(pytester, "--runs", "1", "-o", "known.json", "test_suite.py")
+        assert result.ret == 1
+        result.stderr.fnmatch_lines(["  closed: me/skill#7: test_suite.py::test_row?a? 'sun'"])
 
     def test_it_replaces_the_list_that_the_suite_uses(self, run, pytester):
         run([("a", "sun", "right"), ("b", "rain", "wrong"), ("c", "snow", "wrong")],

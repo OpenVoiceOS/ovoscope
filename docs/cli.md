@@ -431,9 +431,19 @@ Give options for pytest in one string, such as `--pytest-args='-n 4'`. A request
 only is listed as `unstable`. The command compares the new list with the old
 file at `--output`, and prints each row that it adds or removes.
 
-Exit codes: 0 list written; 1 a new row has no issue and is not on the list, or
-no list is written because a test failed, the suite made no routing check or the
-old list cannot be read.
+Exit codes: 0 list written; 1 a new row has no issue and is not on the list, a
+row names an issue that is closed or does not exist, or no list is written
+because a test failed, the suite made no routing check or the old list cannot be
+read.
+
+`ovoscope known-misroutes --check-issues [LIST]` runs no test. It reads the list
+(default `test/end2end/known_misroutes.json`) and asks GitHub for each issue. See
+[the check of the issues](m2v-routing.md#the-check-of-the-issues).
+
+Exit codes with `--check-issues`: 0 no closed or missing issue was found; 1 a row
+names an issue that is closed or does not exist; 2 the list cannot be read. When
+GitHub gives no answer, the command prints a warning with the number of rows that
+it did not check, and the exit code is 0.
 
 ---
 

@@ -58,7 +58,7 @@ Topics = Union[str, Iterable[str]]
 Request = Tuple[str, str]
 #: the packages that decide a route, recorded in the list of known misroutes
 ENGINE_PACKAGES = ("ovos-m2v-pipeline", "model2vec")
-_ISSUE = re.compile(r"(?:https://github\.com/)?([\w.-]+/[\w.-]+)(?:#|/issues/)([1-9]\d*)")
+_ISSUE = re.compile(r"(?:https://github\.com/)?([\w.-]+/[\w.-]+)(?:#|/issues/)([1-9]\d*)", re.ASCII)
 
 
 def get_prototype_minicroft(skill_ids: Union[List[str], str],
@@ -111,29 +111,31 @@ def issue_reference(value: object) -> str:
     return f"{match[1]}#{match[2]}"
 
 
-def closed_issues(issues: Iterable[str]) -> List[str]:
-    """The issues of ``issues`` that are closed on GitHub.
+def issue_states(issues: Iterable[str]) -> Dict[str, str]:
+    """The state of each issue on GitHub.
 
-    Without a token or a network it is empty. An issue that GitHub does not
-    show to the token is left out.
+    It is ``"open"``, ``"closed"``, ``"missing"`` or ``"unknown"``. A deleted
+    issue, a pull request and an issue that the token cannot see are missing.
+    It is unknown when GitHub gives no answer, as at the rate limit. The token
+    in ``GH_TOKEN`` or ``GITHUB_TOKEN`` is optional.
     """
-    token = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN")
-    if not token:
-        return []
     api = os.environ.get("GITHUB_API_URL", "https://api.github.com")
-    closed = []
-    for issue in sorted(set(issues)):
+    token = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN")
+    headers = {"Authorization": f"Bearer {token}"} if token else {}
+    states = dict.fromkeys(sorted(set(issues)), "unknown")
+    for issue in states:
         request = HttpRequest(f"{api}/repos/{issue.replace('#', '/issues/')}",
-                              headers={"Authorization": f"Bearer {token}"})
+                              headers=headers)
         try:
             with urlopen(request, timeout=5) as response:
-                if json.load(response)["state"] == "closed":
-                    closed.append(issue)
-        except HTTPError:
-            continue
+                answer = json.load(response)
+            states[issue] = "missing" if "pull_request" in answer else answer["state"]
+        except HTTPError as exc:
+            if exc.code in (404, 410):
+                states[issue] = "missing"
         except (OSError, ValueError):
             break  # no network: the other issues would fail the same way
-    return closed
+    return states
 
 
 @dataclasses.dataclass(frozen=True)
@@ -186,12 +188,13 @@ class KnownMisroutes:
             unstable=self.unstable & issues.keys(),
             issues={r: issues[r] for r in self.misroutes | self.unstable if r in issues})
 
-    def closed(self) -> List[str]:
-        """The rows that name a closed issue, see :func:`closed_issues`."""
-        closed = closed_issues(self.issues.values())
-        return [f"{issue}: {test} {utterance!r}"
-                for (test, utterance), issue in sorted(self.issues.items())
-                if issue in closed]
+    def rows_by_issue_state(self) -> Dict[str, List[str]]:
+        """The rows under the state of their issue, see :func:`issue_states`."""
+        states = issue_states(self.issues.values())
+        rows: Dict[str, List[str]] = {}
+        for (test, utterance), issue in sorted(self.issues.items()):
+            rows.setdefault(states[issue], []).append(f"{issue}: {test} {utterance!r}")
+        return rows
 
     def rows(self) -> Set[Tuple[str, str, str]]:
         """Every listed request as (kind, test, utterance)."""

@@ -892,8 +892,7 @@ def _routing_summary(terminalreporter, config):
     """The routing rate of the checks recorded in ``ovoscope.routing.TALLY``."""
     from ovoscope.routing import TALLY, engine_versions
     changed = TALLY.known_failures()
-    closed = TALLY.known.closed() if TALLY.known else []
-    if not TALLY.total and not changed and not closed:
+    if not TALLY.total and not changed:
         return
     min_rate = config._ovoscope_min_routing_rate
     tr = terminalreporter
@@ -916,11 +915,6 @@ def _routing_summary(terminalreporter, config):
                           f"this run has {engine_versions()}.")
         tr.write_line("Correct the locale files or the row. When the change is "
                       "right, write the list again: ovoscope known-misroutes")
-    if closed:
-        tr.write_line("These known misroutes name a closed issue. Repair the "
-                      "route, or open the issue again:")
-        for line in closed:
-            tr.write_line(f"  - {line}")
 
 
 def _note_stale_misroutes(config, items):

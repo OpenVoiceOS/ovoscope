@@ -759,6 +759,11 @@ def _build_parser() -> argparse.ArgumentParser:
         "--issue", type=_issue_reference, metavar="OWNER/REPO#NUMBER",
         help="Issue that plans the repair of every new row. Without it, the "
              "command prints the new rows and does not write them.")
+    p_known.add_argument(
+        "--check-issues", nargs="?", metavar="LIST",
+        const="test/end2end/known_misroutes.json",
+        help="Run no test. Read LIST (default: %(const)s) and fail when a row names "
+             "an issue that is closed or does not exist.")
 
     return parser
 
@@ -769,6 +774,30 @@ def _issue_reference(value: str) -> str:
         return issue_reference(value)
     except ValueError as exc:
         raise argparse.ArgumentTypeError(str(exc)) from exc
+
+
+def _check_issues(known) -> int:
+    """Report the rows of *known* whose issue is not open. 1 when one is closed or missing.
+
+    An issue that GitHub gave no answer for is a warning, because an outage
+    says nothing about the list.
+    """
+    rows = known.rows_by_issue_state()
+    unknown = rows.get("unknown", [])
+    if unknown:
+        print(f"WARNING: GitHub gave no answer (no network, a rate limit or a bad "
+              f"token). {len(unknown)} of {len(known.issues)} rows were not checked.",
+              file=sys.stderr)
+    bad = [(state, row) for state in ("closed", "missing") for row in rows.get(state, [])]
+    if bad:
+        print(f"ERROR: {len(bad)} rows have no open issue. Repair the route, open the "
+              f"issue again, or name the open issue that plans the repair:",
+              file=sys.stderr)
+        for state, row in bad:
+            print(f"  {state}: {row}", file=sys.stderr)
+        return 1
+    print(f"{len(rows.get('open', []))} of {len(known.issues)} rows have an open issue")
+    return 0
 
 
 def cmd_known_misroutes(args: argparse.Namespace) -> int:
@@ -782,8 +811,20 @@ def cmd_known_misroutes(args: argparse.Namespace) -> int:
     import tempfile
     from pathlib import Path
 
-    from ovoscope.routing import KnownMisroutes
+    from ovoscope.routing import KnownMisroutes, issue_states
 
+    if args.check_issues:
+        try:
+            known = KnownMisroutes.load(args.check_issues)
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            print(f"ERROR: cannot read the list {args.check_issues}: {exc!s}", file=sys.stderr)
+            return 2
+        return _check_issues(known)
+    if args.issue:
+        state = issue_states([args.issue])[args.issue]
+        if state in ("closed", "missing"):
+            print(f"ERROR: {args.issue} is {state}. Give an open issue.", file=sys.stderr)
+            return 1
     try:
         old = KnownMisroutes.load(args.output)
     except FileNotFoundError:
@@ -830,8 +871,7 @@ def cmd_known_misroutes(args: argparse.Namespace) -> int:
             print(f"  {change} {kind}: {test} {utterance!r}")
     print(f"Wrote {args.output}. The pytest configuration must have "
           f"ovoscope_known_misroutes = {args.output}")
-    for line in known.closed():
-        print(f"  closed issue {line}")
+    status = _check_issues(known)
     unplanned = found.rows() - known.rows()
     if unplanned:
         print(f"ERROR: {len(unplanned)} new rows have no issue and are not on the "
@@ -843,7 +883,7 @@ def cmd_known_misroutes(args: argparse.Namespace) -> int:
                              ensure_ascii=False)
             print(f"  {kind}: {row}", file=sys.stderr)
         return 1
-    return 0
+    return status
 
 
 # ---------------------------------------------------------------------------

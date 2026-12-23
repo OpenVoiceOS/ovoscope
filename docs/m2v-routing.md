@@ -94,9 +94,25 @@ The command keeps a request that goes wrong in some runs only under `unstable`. 
 
 The command prints each row that it adds to the old list or removes from it.
 
-### Closed issues
+### The check of the issues
 
-When `GH_TOKEN` or `GITHUB_TOKEN` is set and GitHub answers, the summary of the run and the command name the rows whose issue is closed. The repair did not reach these requests, or the issue was closed too early. This message does not fail the run. Without a token or a network there is no message.
+A row must name an open issue. A closed issue means that the repair did not reach the request, or that the issue was closed too early. An issue that does not exist plans nothing.
+
+```bash
+ovoscope known-misroutes --check-issues test/end2end/known_misroutes.json
+```
+
+| What GitHub says | Result |
+|---|---|
+| each issue is open | exit code 0 |
+| an issue is closed, is absent or is a pull request | exit code 1, and the command names the rows |
+| no answer: no network, a rate limit or a bad token | a warning with the number of rows that were not checked, exit code 0 |
+
+A private issue that the token cannot see counts as absent.
+
+The run of the tests does not ask GitHub, so the test step of a pull request needs no token. The check reads the list and nothing else of the repository. Run it in a separate CI job, with a released ovoscope and the installed `ovoscope` command. `GH_TOKEN` or `GITHUB_TOKEN` raises the rate limit, and read access is enough.
+
+The command that writes the list does the same check at its end.
 
 ### When the engine changes
 

@@ -471,7 +471,7 @@ from ovoscope import (
     DEFAULT_EOF,          # ["ovos.utterance.handled"]: end-of-test trigger
     DEFAULT_IGNORED,      # ["ovos.skills.settings_changed"]: filtered out
     GUI_IGNORED,          # GUI namespace messages ignored when ignore_gui=True
-    DEFAULT_ENTRY_POINTS, # ["recognizer_loop:utterance"]: routing reset points
+    DEFAULT_ENTRY_POINTS, # ["ovos.utterance.handle", "recognizer_loop:utterance"]: after these, source and destination swap
     DEFAULT_FLIP_POINTS,  # []: routing flip points
     DEFAULT_KEEP_SRC,     # ["ovos.skills.fallback.ping"]: always check vs original source
     DEFAULT_ACTIVATION,   # []: activation check points

@@ -888,7 +888,8 @@ def pytest_configure(config):
 def _routing_summary(terminalreporter, config):
     """The routing rate of the checks recorded in ``ovoscope.routing.TALLY``."""
     from ovoscope.routing import TALLY, engine_versions
-    if not TALLY.outcomes and not TALLY.stale:
+    changed = TALLY.known_failures()
+    if not TALLY.total and not changed:
         return
     min_rate = config._ovoscope_min_routing_rate
     tr = terminalreporter
@@ -902,7 +903,6 @@ def _routing_summary(terminalreporter, config):
     if failure:
         tr.write_sep("!", "ovoscope routing gate FAILED")
         tr.write_line(f"  - {failure}")
-    changed = TALLY.known_failures()
     if changed:
         tr.write_sep("!", "ovoscope known misroutes CHANGED")
         for line in changed:
@@ -917,8 +917,10 @@ def _routing_summary(terminalreporter, config):
 def _note_stale_misroutes(config, items):
     """Find the listed tests that are gone, before -k and -m drop any test."""
     from ovoscope.routing import TALLY
-    # a "file::test" argument collects a part of a file, so an absent test proves nothing
-    if TALLY.known is None or any("::" in arg for arg in config.args):
+    # a "file::test" argument and --lf collect a part of a file, so an absent test
+    # proves nothing. "-p no:cacheprovider" takes the option away.
+    if (TALLY.known is None or config.getoption("lf", False)
+            or any("::" in arg for arg in config.args)):
         return
     collected = {item.nodeid for item in items}
     files = {nodeid.split("::")[0] for nodeid in collected}

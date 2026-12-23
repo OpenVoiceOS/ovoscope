@@ -72,11 +72,13 @@ A suite without this value has no list, and only the rate gates it. With the val
 | routes right | passes | fails the session |
 | routes wrong | fails its test | skips its test |
 
-A listed test that the suite does not have also fails the session. A run with `-k` checks only the requests that it runs. A list that is absent or cannot be read stops the run with a usage error.
+A listed test that the suite does not have also fails the session. A run with `-k` or `--lf` checks only the requests that it runs. A list that is absent or cannot be read stops the run with a usage error.
 
 The key of a request is its pytest node id and its utterance. Give each parametrized row an id made of its locale and its utterance. A positional id such as `row12` changes when a row is added before it.
 
 The command keeps a request that goes wrong in some runs only under `unstable`. Neither result of an unstable request fails a run. Look for the cause before you commit one, because the prototype pipeline gives the same route on each boot when the locale files and the package versions are the same. The command writes no list when a test fails, because that test can stop before its routing check.
+
+The command prints each row that it adds to the old list or removes from it. Read the added rows before you commit: each one is a request that the suite accepts as wrong from then on.
 
 ### When the engine changes
 

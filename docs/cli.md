@@ -422,10 +422,11 @@ ovoscope known-misroutes test/end2end \
 ```
 
 Give options for pytest in one string, such as `--pytest-args='-n 4'`. A request that goes wrong in some of the runs
-only is listed as `unstable`.
+only is listed as `unstable`. The command compares the new list with the old
+file at `--output`, and prints each row that it adds or removes.
 
-Exit codes: 0 list written; 1 a test failed or the suite made no routing check,
-and no list is written.
+Exit codes: 0 list written; 1 a test failed, the suite made no routing check or
+the old list cannot be read, and no list is written.
 
 ---
 

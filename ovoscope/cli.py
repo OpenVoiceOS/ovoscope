@@ -772,6 +772,14 @@ def cmd_known_misroutes(args: argparse.Namespace) -> int:
 
     from ovoscope.routing import KnownMisroutes
 
+    try:
+        old = KnownMisroutes.load(args.output).rows()
+    except FileNotFoundError:
+        old = set()
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        print(f"ERROR: cannot read the old list {args.output}: {exc!r}. "
+              f"Correct it or remove it.", file=sys.stderr)
+        return 1
     runs = []
     with tempfile.TemporaryDirectory() as tmp:
         outcomes = Path(tmp) / "outcomes.json"
@@ -799,8 +807,10 @@ def cmd_known_misroutes(args: argparse.Namespace) -> int:
     known.write(args.output)
     print(f"{len(set().union(*runs))} requests in {args.runs} runs: "
           f"{len(known.misroutes)} always wrong, {len(known.unstable)} unstable")
-    for test, utterance in sorted(known.unstable):
-        print(f"  unstable: {test} {utterance!r}")
+    new = known.rows()
+    for change, rows in (("added", new - old), ("removed", old - new)):
+        for kind, test, utterance in sorted(rows):
+            print(f"  {change} {kind}: {test} {utterance!r}")
     print(f"Wrote {args.output}. The pytest configuration must have "
           f"ovoscope_known_misroutes = {args.output}")
     return 0

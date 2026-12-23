@@ -96,6 +96,19 @@ class TestTheList:
         rows = [("a", "sun", "right"), ("b", "rain", "wrong")]
         assert run(rows, "test_suite.py::test_row[a]", misroutes=[_row("b", "rain")]).ret == 0
 
+    def test_a_run_of_the_last_failures_does_not_look_for_the_others(self, run):
+        listed = [_row("b", "rain")]
+        assert run([("b", "rain", "wrong"), ("c", "snow", "wrong")], misroutes=listed).ret == 1
+        # "c" is corrected, and --lf collects "c" only
+        result = run([("b", "rain", "wrong"), ("c", "snow", "right")], "--lf", misroutes=listed)
+        result.assert_outcomes(passed=1)
+        assert result.ret == 0
+
+    def test_a_run_without_the_cache_looks_for_the_others(self, run):
+        result = run([("a", "sun", "right")], "-p", "no:cacheprovider",
+                     misroutes=[_row("b", "rain")])
+        assert result.ret == 1
+
     def test_xdist_workers_hand_their_outcomes_to_the_controller(self, run):
         result = run([("a", "sun", "right"), ("b", "rain", "right")], "-n", "2",
                      misroutes=[_row("a", "sun")])
@@ -121,6 +134,12 @@ class TestTheList:
         result = pytester.runpytest_subprocess()
         result.assert_outcomes(passed=4, skipped=1)
         assert result.ret == 0
+
+    def test_clean_negative_checks_print_no_summary(self, pytester):
+        pytester.makepyfile(test_suite=NEGATIVE.format(got="other"))
+        result = pytester.runpytest_subprocess()
+        assert result.ret == 0
+        result.stdout.no_fnmatch_line("*m2v routing rate*")
 
 
 # "snow" is wrong in the first run only
@@ -155,7 +174,10 @@ class TestTheCommand:
         pytester.makepyfile(test_suite=FLAPPING)
         result = self._command(pytester, "--runs", "2", "-o", "known.json", "test_suite.py")
         assert result.ret == 0
-        result.stdout.fnmatch_lines(["3 requests in 2 runs: 1 always wrong, 1 unstable"])
+        result.stdout.fnmatch_lines([
+            "3 requests in 2 runs: 1 always wrong, 1 unstable",
+            "  added misroute: test_suite.py::test_always 'chuva não'",
+            "  added unstable: test_suite.py::test_sometimes 'snow'"])
         data = json.loads(pytester.path.joinpath("known.json").read_text(encoding="utf-8"))
         assert data["misroutes"] == [
             {"test": "test_suite.py::test_always", "utterance": "chuva não"}]
@@ -163,11 +185,23 @@ class TestTheCommand:
             {"test": "test_suite.py::test_sometimes", "utterance": "snow"}]
 
     def test_it_replaces_the_list_that_the_suite_uses(self, run, pytester):
-        run([("a", "sun", "right"), ("b", "rain", "wrong")], misroutes=[_row("a", "sun")])
-        assert self._command(pytester, "--runs", "1", "-o", "known.json", "test_suite.py",
-                             "--pytest-args=-k 'a or b'").ret == 0
+        run([("a", "sun", "right"), ("b", "rain", "wrong"), ("c", "snow", "wrong")],
+            misroutes=[_row("a", "sun"), _row("c", "snow")])
+        result = self._command(pytester, "--runs", "1", "-o", "known.json", "test_suite.py",
+                               "--pytest-args=-k 'a or b or c'")
+        assert result.ret == 0
+        changes = [line for line in result.stdout.lines if line.startswith("  ")]
+        assert changes == ["  added misroute: test_suite.py::test_row[b] 'rain'",
+                           "  removed misroute: test_suite.py::test_row[a] 'sun'"]
         data = json.loads(pytester.path.joinpath("known.json").read_text(encoding="utf-8"))
-        assert data["misroutes"] == [_row("b", "rain")]
+        assert data["misroutes"] == [_row("b", "rain"), _row("c", "snow")]
+
+    def test_an_old_list_that_cannot_be_read_stops_the_command(self, pytester):
+        pytester.path.joinpath("known.json").write_text("no json")
+        result = self._command(pytester, "--runs", "1", "-o", "known.json")
+        assert result.ret == 1
+        result.stderr.fnmatch_lines(["*cannot read the old list known.json*"])
+        assert pytester.path.joinpath("known.json").read_text() == "no json"
 
     @pytest.mark.parametrize("suite, reason", [
         ("def test_bad():\n    assert False\n", "*pytest ended with exit code 1*"),

@@ -126,6 +126,11 @@ class KnownMisroutes:
             for key in ("misroutes", "unstable"))
         return cls(misroutes, unstable, data["engine"])
 
+    def rows(self) -> Set[Tuple[str, str, str]]:
+        """Every listed request as (kind, test, utterance)."""
+        return ({("misroute", *request) for request in self.misroutes}
+                | {("unstable", *request) for request in self.unstable})
+
     def write(self, path: Union[str, Path]) -> None:
         def entries(requests):
             return [{"test": test, "utterance": utterance}

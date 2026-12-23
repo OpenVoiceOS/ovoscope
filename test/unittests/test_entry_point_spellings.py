@@ -18,11 +18,8 @@ from ovoscope import (ADAPT_PIPELINE, DEFAULT_IGNORED, End2EndTest,
 
 SKILL_ID = "ovoscope-unittest-entry-point.test"
 DEVICE = "sat-7"
-ENTRY_TOPICS = [
-    pytest.param(SpecMessage.UTTERANCE.value, marks=pytest.mark.xfail(
-        strict=True, raises=AssertionError, reason="ovoscope#276")),
-    migration_counterpart(SpecMessage.UTTERANCE),
-]
+ENTRY_TOPICS = [SpecMessage.UTTERANCE.value,
+                migration_counterpart(SpecMessage.UTTERANCE)]
 
 
 class RoutedSkill(OVOSSkill):

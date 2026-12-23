@@ -53,7 +53,6 @@ DEFAULT_EOF = ["ovos.utterance.handled"]
 # must not be added here. See CaptureSession.capture's ``terminal_signals``
 # kwarg.
 TERMINAL_SIGNALS = ["ovos.utterance.handled"]
-DEFAULT_ENTRY_POINTS = ["recognizer_loop:utterance"]
 DEFAULT_FLIP_POINTS = []
 #: Topics whose expected source and destination are checked against the
 #: original source message rather than the rolling flip.
@@ -83,6 +82,11 @@ def both_spellings(topics: List[str]) -> List[str]:
         if counterpart is not None and counterpart not in out:
             out.append(counterpart)
     return out
+
+
+#: The entry topic of an utterance (OVOS-PIPELINE-1 §9.1), under its spec name
+#: and its legacy name: a test can enter with either one.
+DEFAULT_ENTRY_POINTS = both_spellings([SpecMessage.UTTERANCE.value])
 DEFAULT_ACTIVATION = []
 DEFAULT_DEACTIVATION = ["intent.service.skills.deactivate"]
 

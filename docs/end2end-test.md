@@ -26,7 +26,7 @@ A `dataclass`. Configure once, call `.execute()` to run.
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `flip_points` | `list[str]` | `[]` | After receiving this message type, swap expected source↔destination |
-| `entry_points` | `list[str]` | `["recognizer_loop:utterance"]` | On this message type, extract new expected source/destination from the received message context (reversed) |
+| `entry_points` | `list[str]` | `["ovos.utterance.handle", "recognizer_loop:utterance"]` | On this message type, extract new expected source/destination from the received message context (reversed) |
 | `keep_original_src` | `list[str]` | `["ovos.skills.fallback.ping"]` | For these message types, always compare against the original source/destination |
 ### Active Skill Tracking
 | Field | Type | Default | Description |

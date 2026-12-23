@@ -21,7 +21,7 @@ class ContextSkill(OVOSSkill):
     """One intent for each way to keep or to lose the context."""
 
     def initialize(self):
-        for word in ("zebra", "walrus", "otter", "badger", "ferret", "weasel"):
+        for word in ("zebra", "walrus", "otter", "badger", "ferret", "weasel", "gecko"):
             self.register_vocabulary(word, word)
 
     @intent_handler(IntentBuilder("Correct").require("zebra"))
@@ -50,6 +50,12 @@ class ContextSkill(OVOSSkill):
     @intent_handler(IntentBuilder("Slow").require("weasel"))
     def handle_slow(self, message: Message):
         time.sleep(1)
+
+    @intent_handler(IntentBuilder("SendsAnotherUtterance").require("gecko"))
+    def handle_sends_another_utterance(self, message: Message):
+        self.bus.emit(message.forward(SpecMessage.UTTERANCE,
+                                      {"utterances": ["zebra"], "lang": "en-US"}))
+        self.bus.emit(Message(OWN_TOPIC))
 
 
 class PolledSkill(FallbackSkill):
@@ -103,6 +109,12 @@ def test_session_fields_and_language_reach_the_utterance():
 def test_an_utterance_that_the_skill_did_not_handle_fails(minicroft, skill_id, utterance):
     with pytest.raises(AssertionError, match=f"{skill_id} did not handle"):
         lost_context(minicroft, skill_id, utterance)
+
+
+def test_the_end_of_another_utterance_does_not_count(minicroft):
+    # the capture ends before the message that `gecko` loses
+    with pytest.raises(AssertionError, match="another one ended first"):
+        lost_context(minicroft, SKILL_ID, "gecko")
 
 
 def test_an_utterance_that_does_not_end_fails(minicroft):

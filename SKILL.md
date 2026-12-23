@@ -57,7 +57,7 @@ A `MiniCroft` changes global state of the process, so always call `stop()`.
 
 ### 1. The answer reaches the device that asked
 
-Write this test for each intent.
+Write this test for each intent. It does not check the text of the answer: the third test does.
 
 ```python
 def test_no_message_loses_its_context(croft):
@@ -78,7 +78,7 @@ def test_print_the_sequence(croft):
         print(message.msg_type, message.data)
 ```
 
-Run it with `pytest -s`, then write the expected list by hand.
+Run it with `pytest -s`, write the expected list by hand, then delete this test.
 
 ### 3. The exact messages
 
@@ -107,9 +107,11 @@ def test_answer(croft):
     ).execute(timeout=20)
 ```
 
-- `expected_messages` is a list of `Message` objects, in order. Only the keys that you give in `data` and `context` are compared.
-- `entry_points` names the topic of the source message. After it, the test expects `source` and `destination` swapped.
-- `MiniCroft` sends the end of the speech from a timer. `ignore_messages` keeps the one of an earlier test out of this list.
+- `expected_messages` is a list of `Message` objects, in order. Only the keys that you give in `data` and `context` are compared. `source` and `destination` are always checked.
+- The topic of an intent is `<skill_id>:<name in IntentBuilder>`. The other lines are the same for each keyword intent that speaks one time.
+- Use a `SpecMessage` member for each topic that has one. For the other topics, copy the name that the capture shows.
+- `entry_points` names the topic of the source message. All later messages are answers, so the test expects their `source` and `destination` swapped.
+- `MiniCroft` sends the end of the speech 0.1 s after each answer, so it can arrive in the next test. The list in `ignore_messages` removes it. `both_spellings` gives the `ovos.*` name and the legacy name of a topic.
 - `execute()` raises `AssertionError` on the first difference.
 
 ## Calls that do not exist
@@ -126,7 +128,7 @@ def test_answer(croft):
 
 ## Pipeline
 
-The default pipeline has stop, converse, Adapt, Padatious, Padacioso and fallback. Common query, persona, OCP and m2v are not in it. Add them with `get_minicroft([...], extra_pipelines=COMMON_QUERY_PIPELINE)`. A plugin that is not in the pipeline never matches.
+The default pipeline has stop, converse, Adapt, Padatious, Padacioso and fallback. Common query, persona, OCP and m2v are not in it. Add them with `extra_pipelines`, for example `get_minicroft([...], extra_pipelines=ovoscope.COMMON_QUERY_PIPELINE)`. A plugin that is not in the pipeline never matches.
 
 ## Command line
 
@@ -161,7 +163,7 @@ The report shows which listeners of a skill ran, and which of its messages an `E
 | `source doesnt match! expected 'skills' got 'None'` | A handler made a message with a new context. Use `message.forward` or `message.reply` in the skill. |
 | `source doesnt match! expected 'sat-7' got 'skills'` | `entry_points` does not name the topic of the source message. |
 | `capture timed out` | `ovos.utterance.handled` did not arrive in time. |
-| `<skill_id> did not handle the utterance` | The skill is not loaded, another skill matched, or the handler raised. |
+| `<skill_id> did not handle the utterance` | The skill is not loaded, another skill matched, or the intent handler raised. |
 
 ## More pages
 

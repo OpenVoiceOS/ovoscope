@@ -48,7 +48,7 @@ For an installed skill, call `get_minicroft(["<skill id>"])` and write one test 
 
 ## The fault
 
-Each message has a `context`. It holds the session and two addresses, `source` and `destination`. `message.forward` and `message.reply` keep the session. They also keep the name of the device that asked in one of the two addresses. `self.speak` does the same.
+Each message has a `context`. It holds the session and two addresses, `source` and `destination`. `message.forward` and `message.reply` keep the session. `forward` keeps both addresses, and `reply` swaps them. The name of the device that asked is then in one of the two. `self.speak` does the same.
 
 `Message("some.topic")` in a handler starts with an empty context. The message then belongs to the default session and names no device. A device that is not the local one, for example a satellite, does not get it.
 
@@ -58,7 +58,7 @@ The correction is in the skill:
 self.bus.emit(message.forward("zebra-skill.example.found"))
 ```
 
-A test in the default session with no `source` passes with this fault, because it has nothing to lose. `lost_context` sends the utterance with the session `abc` and the source `sat-7`.
+A test in the default session with no `source` passes with this fault, because it has nothing to lose. `lost_context` sends the utterance with a session of its own and the source `sat-7`.
 
 ## `lost_context(minicroft, skill_id, utterance, lang="en-US", timeout=20)`
 
@@ -67,22 +67,26 @@ Sends one utterance, waits for `ovos.utterance.handled`, and returns the types o
 | Argument | Description |
 | :--- | :--- |
 | `minicroft` | A running `MiniCroft` with the skill loaded |
-| `skill_id` | The skill or the pipeline plugin that must handle the utterance |
+| `skill_id` | The skill that must handle the utterance, also for a fallback or a common query answer. Give the id of a pipeline plugin when the plugin handles the utterance itself |
 | `utterance` | The text, or a `Message` that has a `source` and a named session |
 | `lang` | The language of the text. Not used for a `Message` |
 | `timeout` | Seconds to wait for the end of the utterance |
 
 A message that is made from a lost message is lost too, so correct the first one in the list first.
 
-It raises an error when the list would prove nothing:
+It raises an error when an empty list would not show that the skill is correct:
 
 | Error | Cause |
 | :--- | :--- |
-| `AssertionError: <skill_id> did not handle the utterance` | The skill is not loaded, another skill matched, or the handler raised. The error lists the messages. |
-| `AssertionError: the utterance did not end within <timeout> s` | `ovos.utterance.handled` did not arrive |
+| `AssertionError: <skill_id> did not handle the utterance` | The skill is not loaded, another skill matched, or the intent handler raised. The error lists the messages. |
+| `AssertionError: the utterance did not end within <timeout> s, or another one ended first` | `ovos.utterance.handled` did not arrive, or the handler sent another utterance and that one ended first |
 | `ValueError` | The `Message` has no `source`, or its session is the default one |
 
-It does not see a message that the skill sends after the end of the utterance, for example from a timer.
+## Limits
+
+- A message that the skill sends after the end of the utterance, for example from a timer, is not in this list. It can be in the list of the next call, although it kept its context. Use another `MiniCroft` for that test.
+- The check compares the `session_id`. It does not find a session that keeps its id and loses another field.
+- The topics in `DEFAULT_IGNORED` and the end of the speech are not checked, because `MiniCroft` sends them itself.
 
 ## `satellite_utterance(utterance, lang="en-US", **session_fields)`
 

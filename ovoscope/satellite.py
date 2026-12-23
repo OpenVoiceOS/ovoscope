@@ -9,6 +9,8 @@ A test in the default session and without a ``source`` cannot see this fault,
 because it has nothing to lose. The functions here send the utterance as a
 satellite does: with a named session and with a device name in ``source``.
 """
+from uuid import uuid4
+
 from ovos_bus_client.message import Message
 from ovos_bus_client.session import Session
 from ovos_spec_tools import SpecMessage
@@ -22,18 +24,17 @@ from ovoscope import (
 )
 
 SATELLITE_DEVICE = "sat-7"
-SATELLITE_SESSION = "abc"
 
 
 def satellite_utterance(utterance: str, lang: str = "en-US", **session_fields) -> Message:
-    """Build an utterance as a satellite sends it.
+    """Build an utterance as a satellite sends it, in a session of its own.
 
     Args:
         utterance: The text of the utterance.
         lang: The language of the utterance and of its session.
         session_fields: Other arguments of ``Session``, for example ``pipeline``.
     """
-    session = Session(SATELLITE_SESSION, lang=lang, **session_fields)
+    session = Session(f"satellite-{uuid4()}", lang=lang, **session_fields)
     return Message(SpecMessage.UTTERANCE,
                    {"utterances": [utterance], "lang": lang},
                    {"source": SATELLITE_DEVICE, "destination": "skills",
@@ -49,8 +50,8 @@ def lost_context(minicroft: MiniCroft, skill_id: str, utterance: str | Message,
     """Send one utterance and return the types of the messages that lost its context.
 
     A message is in the list when its session is not the session of the
-    utterance, or when the device that sent the utterance is neither its
-    ``source`` nor its ``destination``. The list is empty for a correct skill.
+    utterance (the ``session_id`` is compared), or when the device that sent
+    the utterance is neither its ``source`` nor its ``destination``. The list is empty for a correct skill.
 
     Args:
         minicroft: A running MiniCroft that has the skill loaded.
@@ -62,8 +63,8 @@ def lost_context(minicroft: MiniCroft, skill_id: str, utterance: str | Message,
 
     Raises:
         ValueError: *utterance* is a ``Message`` that has no context to lose.
-        AssertionError: *skill_id* did not handle the utterance, its handler
-            raised, or the utterance did not end within *timeout*. The list
+        AssertionError: *skill_id* did not handle the utterance, its intent
+            handler raised, or the utterance did not end within *timeout*. The list
             then proves nothing.
     """
     if isinstance(utterance, str):
@@ -76,15 +77,24 @@ def lost_context(minicroft: MiniCroft, skill_id: str, utterance: str | Message,
     # earlier utterance can arrive in this capture.
     capture = CaptureSession(minicroft, ignore_messages=DEFAULT_IGNORED + both_spellings(
         [SpecMessage.AUDIO_OUTPUT_ENDED.value]))
-    ended = capture.capture(utterance, timeout=timeout)
+    capture.capture(utterance, timeout=timeout)
     messages = capture.finish()
-    assert ended, (f"the utterance did not end within {timeout} s\n"
-                   + _describe_messages(messages))
+
+    # ovos-core stamps each utterance with an id. A handler can send another
+    # utterance, and a slow one of an earlier test can end in this capture:
+    # neither shows that this utterance ended or was handled.
+    utterance_id = next((m.context["utterance_id"] for m in messages
+                         if _session_id(m) == session_id and "utterance_id" in m.context), None)
+    own = [m for m in messages if m.context.get("utterance_id") == utterance_id]
+    if not any(m.msg_type == SpecMessage.UTTERANCE_HANDLED for m in own):
+        raise AssertionError(f"the utterance did not end within {timeout} s, or another "
+                             "one ended first\n" + _describe_messages(messages))
     # An answer to a poll (fallback, stop) also carries a skill_id, so only the
     # end of the handler shows that this skill handled the utterance.
-    assert any(m.msg_type == SpecMessage.INTENT_HANDLER_COMPLETE
-               and m.data.get("skill_id") == skill_id for m in messages), (
-        f"{skill_id} did not handle the utterance\n" + _describe_messages(messages))
+    if not any(m.msg_type == SpecMessage.INTENT_HANDLER_COMPLETE
+               and m.data.get("skill_id") == skill_id for m in own):
+        raise AssertionError(f"{skill_id} did not handle the utterance\n"
+                             + _describe_messages(messages))
     return [m.msg_type for m in messages
             if _session_id(m) != session_id
             or device not in (m.context.get("source"), m.context.get("destination"))]

@@ -1,115 +1,103 @@
-# PHAL Plugin Testing
+# PHAL
 
-`ovoscope.phal` provides `MiniPHAL` and `PHALTest` for testing PHAL
-(Plugin Hardware Abstraction Layer) plugins without physical hardware.
+<!-- agent-hint
+covers: ovoscope.phal, MiniPHAL and PHALTest for PHAL plugins
+source: ovoscope/phal.py
+generated: no
+verify: python3 docs/check_examples.py
+see: usage-guide.md
+-->
 
-## Why PHAL is Testable
+A PHAL plugin connects OpenVoiceOS with the hardware or the operating system.
+`ovoscope.phal` loads such a plugin on a `FakeBus`, so a test needs no `MiniCroft` and no skill.
 
-PHAL plugins communicate **exclusively via the MessageBus**, accepting a
-`bus` argument in their constructors. `MiniPHAL` injects a `FakeBus` so
-plugins behave identically to a real deployment, but no hardware or OS
-device access is required.
+## Test a plugin
 
-## Testable Plugins (No Hardware Required)
-
-| Plugin | Trigger | Expected Response |
-|--------|---------|-------------------|
-| `ovos-PHAL-plugin-connectivity-events` | `network.connected` | `mycroft.internet.connected` |
-| `ovos-PHAL-plugin-oauth` | auth-flow messages | auth-result messages |
-| `ovos-PHAL-plugin-ipgeo` | `mycroft.internet.connected` | `mycroft.location.update` |
-| `ovos-PHAL-plugin-system` | `system.reboot` / `system.shutdown` | confirmation messages |
-
-## Hardware-Dependent Plugins (Out of Scope)
-
-Plugins that require physical hardware are **not suitable** for in-process
-testing and should use hardware-in-the-loop integration tests instead:
-
-- `ovos-PHAL-plugin-alsa`: requires ALSA audio subsystem
-- `ovos-PHAL-plugin-mk1`: requires Mark 1 hardware
-- `ovos-PHAL-plugin-dotstar`: requires APA102 LED ring
-
-## `MiniPHAL`: Context Manager
-
-`MiniPHAL`: `ovoscope/phal.py`
+Give a factory for each plugin, and put its id in `plugin_ids`.
 
 ```python
-from ovos_utils.messagebus import Message
+from ovos_bus_client.message import Message
+from ovos_plugin_manager.templates.phal import PHALPlugin
+
 from ovoscope.phal import MiniPHAL
 
-with MiniPHAL(
-    plugin_ids=["ovos-PHAL-plugin-connectivity-events.openvoiceos"],
-) as phal:
-    phal.emit(Message("network.connected"))
-    msg = phal.assert_emitted("mycroft.internet.connected", timeout=2.0)
-    assert msg.data.get("connected") is True
+
+class EchoPlugin(PHALPlugin):
+    def __init__(self, bus=None, config=None):
+        super().__init__(bus=bus, name="echo", config=config)
+        self.bus.on("test.ping", lambda m: self.bus.emit(m.response({"ok": True})))
+
+
+with MiniPHAL(plugin_ids=["echo"],
+              plugin_factories={"echo": lambda bus: EchoPlugin(bus=bus)}) as phal:
+    phal.emit(Message("test.ping"))
+    phal.assert_emitted("test.ping.response")
 ```
 
-### Constructor Arguments
+The factory receives the `FakeBus` of the harness. The harness calls `shutdown()` of the plugin at the end.
 
-| Argument | Type | Description |
-|----------|------|-------------|
-| `plugin_ids` | `List[str]` | OPM entry-point IDs to load. |
-| `plugin_instances` | `Dict[str, Any]` | Pre-built plugin instances (keyed by ID). |
-| `config` | `Dict[str, Dict]` | Per-plugin config overrides. |
+A plugin that only `plugin_ids` names, with no factory and no instance, does not load.
+The harness passes a `plugin_id` argument that `PHALPlugin` does not accept, so it raises `RuntimeError`.
 
-### Methods
+## MiniPHAL
 
-`MiniPHAL.emit`: `ovoscope/phal.py`
+<!-- check: params phal:MiniPHAL -->
 
-| Method | Description |
-|--------|-------------|
-| `emit(msg, wait=0.05)` | Emit `msg` on the internal bus then sleep `wait` seconds so async handlers have time to fire before the next assertion. Set `wait=0` to disable the sleep. |
-| `assert_emitted(msg_type, timeout=2.0)` | Poll captured messages up to `timeout` seconds; return the first matching `Message`. Raises `AssertionError` on timeout.: `ovoscope/phal.py` |
-| `assert_not_emitted(msg_type, wait=0.2)` | Sleep `wait` seconds then assert no captured message has `msg_type`. Raises `AssertionError` if one was captured.: `ovoscope/phal.py` |
-| `clear_captured()` | Clear the captured message list. Useful between sequential assertions in the same `with` block.: `ovoscope/phal.py` |
+| Parameter | Default | Effect |
+| :--- | :--- | :--- |
+| `plugin_ids` | `None` | The plugins to load |
+| `plugin_instances` | `None` | `{id: object}` for plugins that the test made |
+| `plugin_factories` | `None` | `{id: function(bus)}`. It has priority over an instance |
+| `config` | `None` | `{id: configuration}` for a plugin that the harness loads by id |
+| `modernize` | `True` | A legacy topic also reaches `ovos.*` listeners |
+| `emit_legacy` | `True` | An `ovos.*` topic also reaches legacy listeners |
+| `tolerate_load_errors` | `False` | Record a load error in `load_errors` and continue |
 
-#### `emit(wait=...)`: settling delay
+An instance or a factory for an id that is not in `plugin_ids` is not used.
 
-The `wait` parameter (default `0.05` s) controls how long `MiniPHAL` sleeps
-after calling `bus.emit()`. PHAL plugin handlers may run on a background thread,
-so a short settle time is necessary before asserting on results. Increase `wait`
-for plugins with higher latency; set `wait=0` to suppress the sleep entirely when
-the handler is known to be synchronous.
+<!-- check: members phal:MiniPHAL -->
 
-```python
-# Default: 50 ms settle time
-phal.emit(Message("network.connected"))
+| Member | Effect |
+| :--- | :--- |
+| `emit(msg, wait=0.05)` | Send a message and wait |
+| `assert_emitted(msg_type, timeout=2.0)` | Require a message of this type, and return it |
+| `assert_not_emitted(msg_type, wait=0.2)` | Require that no message of this type arrives |
+| `clear_captured()` | Remove the recorded messages |
+| `load_errors` | The plugins that did not load |
 
-# Custom settle time (slower plugin)
-phal.emit(Message("system.reboot"), wait=0.5)
+## PHALTest
 
-# No sleep (synchronous handler)
-phal.emit(Message("config.get"), wait=0)
-```
-
-## `PHALTest`: Declarative Style
-
-`PHALTest` (`phal.py:PHALTest`)
+`PHALTest` holds one test as data.
 
 ```python
-from ovos_utils.messagebus import Message
 from ovoscope.phal import PHALTest
 
 PHALTest(
-    plugin_ids=["ovos-PHAL-plugin-system.openvoiceos"],
-    trigger_message=Message("system.reboot"),
-    expected_types=["system.reboot.confirmed"],
-    forbidden_types=["system.shutdown.confirmed"],
-    timeout=5.0,
+    plugin_ids=["echo"],
+    plugin_factories={"echo": lambda bus: EchoPlugin(bus=bus)},
+    trigger_message=Message("test.ping"),
+    expected_types=["test.ping.response"],
 ).execute()
 ```
 
-### Fields
+<!-- check: params phal:PHALTest -->
 
-| Field | Type | Default | Description |
-|-------|------|---------|-------------|
-| `plugin_ids` | `List[str]` | **required** | Plugins to load. |
-| `trigger_message` | `Message` | **required** | Message to emit as stimulus. |
-| `expected_types` | `List[str]` | `[]` | Types that MUST appear. |
-| `forbidden_types` | `List[str]` | `[]` | Types that MUST NOT appear. |
-| `plugin_instances` | `Dict` | `{}` | Pre-built instances. |
-| `config` | `Dict` | `{}` | Per-plugin config. |
-| `timeout` | `float` | `5.0` | Wait timeout in seconds. |
+| Field | Default | Effect |
+| :--- | :--- | :--- |
+| `plugin_ids` | required | The plugins to load |
+| `trigger_message` | required | The message to send |
+| `expected_types` | `[]` | Types that must arrive |
+| `forbidden_types` | `[]` | Types that must not arrive |
+| `plugin_instances` | `{}` | As for `MiniPHAL` |
+| `plugin_factories` | `{}` | As for `MiniPHAL` |
+| `config` | `{}` | As for `MiniPHAL` |
+| `timeout` | `5.0` | Seconds to wait for each expected type |
+| `modernize` | `True` | As for `MiniPHAL` |
+| `emit_legacy` | `True` | As for `MiniPHAL` |
+| `tolerate_load_errors` | `False` | As for `MiniPHAL` |
+
+`execute()` returns the recorded messages.
 
 ---
-[← OCP](ocp.md) · [Home](../README.md) · [Listener →](listener.md)
+
+[← Prev](ocp.md) · [Home](index.md) · [Next →](listener.md)

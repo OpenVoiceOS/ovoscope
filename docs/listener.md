@@ -1,367 +1,175 @@
-# MiniListener: Listener Pipeline Testing
+# Listener
 
-`MiniListener` extends ovoscope's testing capability beyond the skill pipeline
-to cover **audio transformer plugins**: the plugins that process raw audio
-chunks before speech reaches the intent engine.
+<!-- agent-hint
+covers: ovoscope.listener and ovoscope.wakeword_probe
+source: ovoscope/listener.py, ovoscope/wakeword_probe.py, pyproject.toml
+generated: no
+verify: python3 docs/check_examples.py
+see: voice-loop.md
+-->
 
-## Conceptual Model
+`MiniListener` runs audio transformer plugins, VAD engines and wake word engines on bytes that the test gives.
+It records the messages that these plugins send. [MiniVoiceLoop](voice-loop.md) runs the whole loop of the listener.
 
-Two pipeline modes are supported:
+The audio transformer methods need the `listener` extra.
 
-**Audio transformer testing** (e.g. ggwave):
-```
-Test
-────
-audio_bytes ──feed_audio──►  [AudioTransformersService + loaded plugins]
-                                        │ (FakeBus in-process)
-                         ◄──captured───┤ all emitted Messages
-                                        ▼
-                   assert against expected_types[]
+```bash
+uv pip install --prerelease=allow "ovoscope[listener]"
 ```
 
-**Full pipeline testing** (audio transformers → STT):
-```
-Test
-────
-WAV file / bytes
-    │
-    ▼ AudioTransformersService.transform()
-    │
-    ▼ stt_instance.execute(AudioData, language)
-    │
-    ▼ bus.emit("recognizer_loop:utterance")   [if non-empty]
-    │
-    ▼ captured Messages
-```
+The VAD and wake word methods do not need it.
 
-Rather than injecting a `recognizer_loop:utterance` (as `MiniCroft` does),
-`MiniListener` feeds **raw audio bytes** into `AudioTransformersService` —
-`ovos_dinkum_listener/transformers.py`: which dispatches them to each
-loaded plugin's `feed_audio_chunk()` / `feed_speech_chunk()` / `transform()`
-methods.  All `Message` objects emitted on the internal `FakeBus` during that
-call are captured and returned.
-
-## Quick Start
-
-**Audio transformer testing** (ggwave):
+## Audio transformers
 
 ```python
-import types, sys
-from unittest.mock import MagicMock
+from ovos_bus_client.message import Message
+from ovos_plugin_manager.templates.transformers import AudioTransformer
 
-# Stub native ggwave before importing the plugin
-_stub = types.ModuleType("ggwave")
-_stub.init = MagicMock(return_value=MagicMock())
-_stub.free = MagicMock()
-_stub.decode = MagicMock(return_value=b"UTT:turn on the lights")
-sys.modules.setdefault("ggwave", _stub)
-
-from ovos_audio_transformer_plugin_ggwave import GGWavePlugin
 from ovoscope.listener import get_mini_listener
 
-plugin = GGWavePlugin(config={"start_enabled": True})
-listener = get_mini_listener(
-    plugin_instances={"ovos-audio-transformer-plugin-ggwave": plugin}
-)
-msgs = listener.feed_audio(b"\x00" * 1024)
-assert any(m.msg_type == "recognizer_loop:utterance" for m in msgs)
+
+class Marker(AudioTransformer):
+    def __init__(self):
+        super().__init__("marker", config={"sample_rate": 16000})
+
+    def on_audio(self, audio_data):
+        self.bus.emit(Message("test.audio", {"size": len(audio_data)}))
+        return audio_data
+
+
+listener = get_mini_listener(plugin_instances={"marker": Marker()})
+messages = listener.feed_audio(b"\x00" * 1024)
+assert any(m.msg_type == "test.audio" for m in messages)
 listener.shutdown()
 ```
 
-**Streaming real ggwave audio**: the ggwave decoder only fires after it has
-accumulated enough frames, so feed the whole waveform with `feed_audio_stream`,
-which keeps every message emitted across the stream (unlike `feed_audio`, which
-clears its buffer on each call):
+`transformer_plugins=["plugin-id"]` loads installed plugins by name in place of `plugin_instances`.
 
-```python
-import ggwave, numpy as np
-from ovos_audio_transformer_plugin_ggwave import GGWavePlugin
-from ovoscope.listener import get_mini_listener
+## Audio to utterance
 
-# real ggwave waveform (48kHz float32 → 16kHz int16, as the mic would deliver it)
-wf = np.frombuffer(ggwave.encode("UTT:turn on the lights", protocolId=1, volume=20),
-                   dtype=np.float32)
-mic = np.interp(np.linspace(0, len(wf) - 1, int(len(wf) * 16000 / 48000)),
-                np.arange(len(wf)), wf)
-audio = (np.clip(mic, -1, 1) * 32767).astype(np.int16).tobytes()
-
-plugin = GGWavePlugin(config={"start_enabled": True, "sample_rate": 16000})
-listener = get_mini_listener(
-    plugin_instances={"ovos-audio-transformer-plugin-ggwave": plugin}
-)
-msgs = listener.feed_audio_stream(audio, chunk_size=2048)
-assert any(m.msg_type == "recognizer_loop:utterance" for m in msgs)
-listener.shutdown()
-```
-
-**Full pipeline testing** (STT with real WAV):
+`listen()` runs the transformers on the audio, calls the STT object, and sends `recognizer_loop:utterance` when the text is not empty.
 
 ```python
 from unittest.mock import MagicMock
-from ovoscope.listener import get_mini_listener
 
 stt = MagicMock()
-stt.execute.return_value = "ask not what your country can do for you"
+stt.execute.return_value = "turn on the lights"
 
 listener = get_mini_listener()
-msgs = listener.listen("path/to/jfk.wav", language="en-us", stt_instance=stt)
-utt = next(m for m in msgs if m.msg_type == "recognizer_loop:utterance")
-assert utt.data["lang"] == "en-us"
-assert "ask not" in utt.data["utterances"][0]
+messages = listener.listen(b"\x00" * 3200, language="en-us", stt_instance=stt)
+utterance = next(m for m in messages if m.msg_type == "recognizer_loop:utterance")
+assert utterance.data["utterances"] == ["turn on the lights"]
 listener.shutdown()
 ```
 
-## API Reference
+The audio is bytes or the path of an audio file.
 
-### `MiniListener`: `ovoscope/listener.py`
+## MiniListener
 
-**Constructor parameters:**
+<!-- check: params listener:get_mini_listener -->
 
-| Parameter | Type | Description |
-|-----------|------|-------------|
-| `config` | `dict` | Full OVOS config with `listener.audio_transformers` key |
-| `plugin_instances` | `dict[str, Any]` | Pre-instantiated transformer plugins. Bypasses OPM discovery |
-| `stt_instance` | `Any` | Optional STT plugin to use in `listen()` |
-| `vad_instance` | `Any` | Optional VAD engine (e.g. `MockVADEngine`): `ovoscope/listener.py` |
-| `ww_instances` | `dict[str, Any]` | Optional wake-word engines keyed by name: `ovoscope/listener.py` |
+| Parameter | Default | Effect |
+| :--- | :--- | :--- |
+| `transformer_plugins` | `None` | Plugin names to load |
+| `config` | `None` | Full configuration. It replaces `transformer_plugins` |
+| `plugin_instances` | `None` | `{name: plugin}` objects |
+| `stt_instance` | `None` | STT object for `listen()` |
+| `vad_plugin` | `None` | VAD plugin to load by name |
+| `vad_instance` | `None` | VAD object |
+| `ww_plugin` | `None` | Wake word plugin to load for `hey_mycroft` |
+| `ww_instances` | `None` | `{name: engine}` objects |
+| `modernize` | `True` | A legacy topic also reaches `ovos.*` listeners |
+| `emit_legacy` | `True` | An `ovos.*` topic also reaches legacy listeners |
 
-**Audio transformer methods:**
+<!-- check: members listener:MiniListener -->
 
-| Method | Signature | Description |
-|--------|-----------|-------------|
-| `feed_audio(chunk)`: `ovoscope/listener.py` | `(bytes) → List[Message]` | Calls `AudioTransformersService.feed_audio()`. Requires `ovos-dinkum-listener`. |
-| `feed_speech(chunk)`: `ovoscope/listener.py` | `(bytes) → List[Message]` | Calls `AudioTransformersService.feed_speech()`. Requires `ovos-dinkum-listener`. |
-| `feed_audio_stream(chunks, feed, chunk_size)` | `(bytes\|list[bytes], str, int) → List[Message]` | Streams frames in order **without** clearing between them; aggregates all emitted messages. Use for decoders that fire after many frames (ggwave). |
-| `transform(chunk)`: `ovoscope/listener.py` | `(bytes) → tuple[bytes, dict, List[Message]]` | Full transform pipeline; returns `(audio, ctx, messages)`. Requires `ovos-dinkum-listener`. |
-| `listen(audio, ...)`: `ovoscope/listener.py` | `(audio, language, stt_instance, ...) → List[Message]` | Full pipeline: audio → transformers → STT → utterance message. Requires `ovos-dinkum-listener`. |
+| Method | Effect |
+| :--- | :--- |
+| `feed_audio(chunk)` | Feed audio that is not speech |
+| `feed_speech(chunk)` | Feed speech audio |
+| `feed_audio_stream(chunks, feed="feed_audio", chunk_size=2048)` | Feed many frames and keep all messages |
+| `transform(chunk)` | Return `(audio, context, messages)` |
+| `listen(audio, language="en-us", stt_instance=None, sample_rate=16000, sample_width=2)` | Transformers, then STT |
+| `is_silence(chunk)` | Ask the VAD |
+| `extract_speech(audio)` | The speech frames from the VAD |
+| `detect_wakeword(chunk, ww_name=None)` | Feed one frame to the engines |
+| `scan_for_wakeword(audio, frame_size=2048, ww_name=None)` | Return `(found, frame index)` |
+| `shutdown()` | Stop the plugins and engines |
 
-**VAD methods:**
+`feed_audio`, `feed_speech` and `listen` each remove the earlier messages first. A decoder that needs many frames
+needs `feed_audio_stream`.
 
-| Method | Signature | Description |
-|--------|-----------|-------------|
-| `is_silence(chunk)`: `ovoscope/listener.py` | `(bytes) → bool` | Delegates to the injected VAD engine. Raises `RuntimeError` if no VAD engine set. |
-| `extract_speech(audio)`: `ovoscope/listener.py` | `(bytes) → bytes` | Returns only speech frames from `audio`. Raises `RuntimeError` if no VAD engine set. |
+## Mock engines
 
-**Wake-word methods:**
-
-| Method | Signature | Description |
-|--------|-----------|-------------|
-| `detect_wakeword(chunk, ww_name=None)`: `ovoscope/listener.py` | `(bytes, str?) → bool` | Feed `chunk` to the named engine (or first engine if `ww_name=None`). Returns `True` if the engine fires. |
-| `scan_for_wakeword(audio, frame_size=2048, ww_name=None)`: `ovoscope/listener.py` | `(bytes\|List[bytes], int, str?) → (bool, int?)` | Feed each frame sequentially; return `(True, frame_index)` on first detection, or `(False, None)` if threshold never reached. |
-
-**Lifecycle:**
-
-| Method | Description |
-|--------|-------------|
-| `shutdown()`: `ovoscope/listener.py` | Gracefully shuts down transformer plugins and all wake-word engines. |
-
-#### `listen()`: `ovoscope/listener.py`
-
-```
-listen(
-    audio: bytes | str | Path,
-    language: str = "en-us",
-    stt_instance: Any = None,
-    sample_rate: int = 16000,
-    sample_width: int = 2,
-) → List[Message]
-```
-
-Runs the complete listener pipeline:
-
-1. Reads WAV file (or accepts raw bytes)
-2. Passes bytes through `AudioTransformersService.transform()`: all loaded transformer plugins run
-3. Converts the (possibly modified) bytes to `AudioData` via `_wav_to_audio_data()`: `listener.py`
-4. Calls `stt_instance.execute(audio_data, language)` if provided
-5. Emits `recognizer_loop:utterance` on the FakeBus if the transcript is non-empty
-6. Returns all captured messages (from transformers **and** the utterance step)
-
-`_wav_to_audio_data(audio, sample_rate, sample_width)`: `listener.py`:
-
-- File path → `AudioData.from_file(path)` (handles WAV/AIFF/FLAC headers)
-- Raw bytes → parses the WAV header with the `wave` stdlib module, or falls back to raw PCM if not a valid WAV
-
-**Constructor parameters:**
-
-| Parameter | Type | Description |
-|-----------|------|-------------|
-| `config` | `dict` | Full OVOS config with `listener.audio_transformers` key |
-| `plugin_instances` | `dict[str, Any]` | Pre-instantiated plugins. Bypasses OPM discovery |
-
-### `get_mini_listener()`: `ovoscope/listener.py`
-
-Factory function. Two usage modes:
-
-**Mode A: OPM discovery** (plugin registered as entry point):
-```python
-listener = get_mini_listener(
-    transformer_plugins=["ovos-audio-transformer-plugin-ggwave"]
-)
-```
-
-**Mode B: direct injection** (bypass OPM, full control over plugin config):
-```python
-plugin = GGWavePlugin(config={"start_enabled": True})
-listener = get_mini_listener(
-    plugin_instances={"ovos-audio-transformer-plugin-ggwave": plugin}
-)
-```
-
-**Mode C: VAD / WakeWord injection:**
-```python
-from ovoscope.listener import get_mini_listener, MockVADEngine, MockHotWordEngine
-
-listener = get_mini_listener(
-    vad_instance=MockVADEngine(),
-    ww_instances={"hey_mycroft": MockHotWordEngine(trigger_after=3)},
-)
-```
-
-`get_mini_listener` accepts these additional keyword arguments for VAD/WW:
-
-| Parameter | Type | Description |
-|-----------|------|-------------|
-| `vad_plugin` | `str` | OPM VAD plugin name to load via `OVOSVADFactory` |
-| `vad_instance` | `Any` | Pre-built VAD engine (e.g. `MockVADEngine()`) |
-| `ww_plugin` | `str` | OPM WakeWord plugin name to load via `OVOSWakeWordFactory` |
-| `ww_instances` | `dict[str, Any]` | Pre-built WakeWord engines keyed by phrase name |
-
-### `ListenerTest`: `ovoscope/listener.py`
-
-Declarative test runner, analogous to `End2EndTest`.
-
-| Field | Type | Default | Description |
-|-------|------|---------|-------------|
-| `plugin_instances` | `dict` | `{}` | Pre-instantiated plugins |
-| `transformer_plugins` | `list[str]` | `[]` | OPM plugin names |
-| `config` | `dict` | `{}` | Full config override |
-| `audio_input` | `bytes` | `b"\x00" * 1024` | Audio to inject |
-| `feed_method` | `str` | `"feed_audio"` | Which method to call |
-| `expected_types` | `list[str]` | `[]` | Message types that must appear |
-| `forbidden_types` | `list[str]` | `[]` | Message types that must NOT appear |
-
-`execute()`: runs the test, raises `AssertionError` on failure, returns the
-captured message list on success.
-
-## Plugin Injection vs OPM Discovery
-
-`AudioTransformersService.load_plugins()`: `transformers.py`: uses
-`find_audio_transformer_plugins()` from `ovos-plugin-manager` to discover
-plugins by entry point.  If a plugin is registered under a legacy group (e.g.
-`neon.plugin.audio` instead of `opm.plugin.audio_transformer`), or is not
-installed in the test environment, OPM discovery will not find it.
-
-Use **Mode B** (`plugin_instances`) in these cases. The plugin's behaviour
-through `AudioTransformersService`'s pipeline methods is identical regardless
-of how the plugin was loaded.
-
-## VAD and Wake-Word Testing
-
-`MiniListener` supports **in-process VAD and WakeWord testing** without loading
-real models or hardware.
-
-### `MockVADEngine`: `ovoscope/listener.py`
-
-A zero-dependency VAD stub:
-
-- **Silence** = chunk is all `\x00` bytes
-- **Speech** = any non-zero byte present
-- Tracks the `chunks_processed` counter. `reset()` zeroes it.
+`MockVADEngine` calls a chunk silence when all its bytes are zero.
+`MockHotWordEngine(key_phrase="hey_mycroft", trigger_after=1)` detects after `trigger_after` frames.
 
 ```python
-from ovoscope.listener import MockVADEngine, MiniListener
+from ovoscope.listener import MockHotWordEngine, MockVADEngine, VADTest, WakeWordTest
 
-vad = MockVADEngine()
-listener = MiniListener({"listener": {"audio_transformers": {}}}, vad_instance=vad)
+VADTest(vad_instance=MockVADEngine(), audio_input=b"\x01" * 512,
+        expect_silence=False).execute()
 
-print(listener.is_silence(b"\x00" * 512))   # True
-print(listener.is_silence(b"\x01" * 512))   # False
-print(listener.extract_speech(b"\x00" * 512 + b"\x01" * 512))  # → b"\x01" * 512
-listener.shutdown()
+WakeWordTest(ww_instances={"hey_mycroft": MockHotWordEngine(trigger_after=2)},
+             expected_detection_frame=1).execute()
 ```
 
-### `MockHotWordEngine`: `ovoscope/listener.py`
+## Declarative tests
 
-A controllable WakeWord stub:
+<!-- check: params listener:ListenerTest -->
 
-- Fires after exactly `trigger_after` calls to `update()`
-- Auto-resets after detection (`found_wake_word()` returns `True` once then `False`)
-- `reset()` zeroes `update_count` and clears pending detection
+| Field | Default | Effect |
+| :--- | :--- | :--- |
+| `plugin_instances` | `{}` | Plugin objects |
+| `transformer_plugins` | `[]` | Plugin names |
+| `config` | `{}` | Full configuration |
+| `audio_input` | `b"\x00" * 1024` | The audio |
+| `feed_method` | `"feed_audio"` | The method of `MiniListener` to call |
+| `chunk_size` | `2048` | Frame size for `feed_audio_stream` |
+| `expected_types` | `[]` | Types that must appear |
+| `forbidden_types` | `[]` | Types that must not appear |
+| `stt_instance` | `None` | STT object |
+
+<!-- check: params listener:VADTest -->
+
+| Field | Default | Effect |
+| :--- | :--- | :--- |
+| `audio_input` | `b"\x00" * 1024` | The audio |
+| `vad_plugin` | `None` | VAD plugin name |
+| `vad_instance` | `None` | VAD object |
+| `expect_silence` | `None` | The expected result of `is_silence` |
+| `expect_speech_bytes` | `None` | The expected result of `extract_speech` |
+
+<!-- check: params listener:WakeWordTest -->
+
+| Field | Default | Effect |
+| :--- | :--- | :--- |
+| `audio_chunks` | `[b"\x00" * 512] * 5` | The frames |
+| `ww_plugin` | `None` | Wake word plugin name |
+| `ww_instances` | `None` | Engine objects |
+| `key_phrase` | `"hey_mycroft"` | Not used. `ww_plugin` loads `hey_mycroft` |
+| `expect_detected` | `True` | The expected result |
+| `expected_detection_frame` | `None` | The expected frame index |
+
+`VADTest` and `WakeWordTest` need an engine object or a plugin name, else they raise `RuntimeError`.
+
+## Wake word probe
+
+`ovoscope.wakeword_probe` streams one audio clip into a real wake word engine, with silence before and after it.
+It needs the `bench` extra, which adds `numpy`, and the plugin of the engine.
 
 ```python
-from ovoscope.listener import MockHotWordEngine, MiniListener
+import numpy as np
 
-ww = MockHotWordEngine(key_phrase="hey mycroft", trigger_after=3)
-listener = MiniListener(
-    {"listener": {"audio_transformers": {}}},
-    ww_instances={"hey_mycroft": ww},
-)
+from ovoscope.wakeword_probe import WakeWordProbe
 
-# Feed 5 frames. Detection fires on frame index 2 (0-indexed)
-found, frame = listener.scan_for_wakeword([b"\x00" * 512] * 5)
-assert found and frame == 2
-listener.shutdown()
+probe = WakeWordProbe.from_plugin("my-wakeword-plugin", key_phrase="hey_mycroft")
+result = probe.detect(np.zeros(16000, dtype="float32"))
+print(result.detected, result.latency_ms, result.frames_to_detection)
 ```
 
-### `VADTest`: `ovoscope/listener.py`
-
-Declarative VAD test helper:
-
-| Field | Type | Default | Description |
-|-------|------|---------|-------------|
-| `vad_instance` | `Any` | `None` | Pre-built VAD engine |
-| `vad_plugin` | `str` | `None` | OPM VAD plugin name |
-| `audio_input` | `bytes` | `b"\x00"*1024` | Audio to test |
-| `expect_silence` | `bool` | `None` | If set, assert `is_silence()` returns this value |
-| `expect_speech_bytes` | `bytes` | `None` | If set, assert `extract_speech()` returns this |
-
-```python
-from ovoscope.listener import MockVADEngine, VADTest
-
-VADTest(
-    vad_instance=MockVADEngine(),
-    audio_input=b"\x01" * 512,
-    expect_silence=False,
-    expect_speech_bytes=b"\x01" * 512,
-).execute()
-```
-
-### `WakeWordTest`: `ovoscope/listener.py`
-
-Declarative WakeWord test helper:
-
-| Field | Type | Default | Description |
-|-------|------|---------|-------------|
-| `ww_instances` | `dict[str, Any]` | `None` | Pre-built engines |
-| `ww_plugin` | `str` | `None` | OPM WakeWord plugin name |
-| `audio_chunks` | `List[bytes]` | `[]` | Frames to feed sequentially |
-| `expect_detected` | `bool` | `None` | If set, assert detection occurred |
-| `expected_detection_frame` | `int` | `None` | If set, assert detection at this 0-indexed frame |
-
-```python
-from ovoscope.listener import MockHotWordEngine, WakeWordTest
-
-WakeWordTest(
-    ww_instances={"hey_mycroft": MockHotWordEngine(trigger_after=2)},
-    audio_chunks=[b"\x00" * 512] * 4,
-    expect_detected=True,
-    expected_detection_frame=1,  # fires on 2nd frame (0-indexed)
-).execute()
-```
-
-## What MiniListener Does NOT Cover
-
-- Full `DinkumVoiceLoop` state machine: only `AudioTransformersService` and mock VAD/WW engines
-- Real hardware audio: inject a WAV file path or raw bytes instead
-- Real STT models: `listen()` accepts a mock or real STT plugin, but does not load one automatically
-
-## Cross-References
-
-- `AudioTransformersService`: `ovos-dinkum-listener/ovos_dinkum_listener/transformers.py`
-- `AudioData`: `ovos-plugin-manager/ovos_plugin_manager/utils/audio.py`
-- `MiniCroft` / `get_minicroft()`: `ovoscope/docs/minicroft.md` (skill pipeline equivalent)
-- Audio transformer E2E test: `Transformer plugins/ovos-audio-transformer-plugin-ggwave/test/end2end/test_ggwave_transformer.py`
-- STT pipeline E2E test: `STT plugins/ovos-stt-plugin-rover/test/end2end/test_rover_listener_e2e.py`
+The clip is mono `float32` in the range -1 to 1, at 16 kHz.
 
 ---
-[← PHAL](phal.md) · [Home](../README.md) · [Voice Loop →](voice-loop.md)
+
+[← Prev](phal.md) · [Home](index.md) · [Next →](voice-loop.md)

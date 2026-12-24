@@ -1,4 +1,12 @@
-# Fake Players for MediaBackend Tests
+# Media fakes
+
+<!-- agent-hint
+covers: ovoscope.media_fakes, PlayerThread, FakePopen and FakeProcess
+source: ovoscope/media_fakes.py, test/unittests/test_media_fakes.py
+generated: no
+verify: python3 docs/check_examples.py
+see: media-backend-conformance.md
+-->
 
 `ovoscope.media_fakes` has two fake players for the tests of a MediaBackend plugin. `PlayerThread` is the callback thread of a player that the plugin drives with verbs. `FakePopen` and `FakeProcess` replace the subprocess of a plugin that starts a player program. Use them in the driver of `MediaBackendConformanceHarness` (see [media-backend-conformance.md](media-backend-conformance.md)).
 
@@ -403,4 +411,4 @@ class TestCallbackBackend(MediaBackendConformanceHarness):
 - Read `PlayerThread.errors` at the end of a test, and fail the test when it is not empty.
 
 ---
-[← MediaBackend Conformance](media-backend-conformance.md) · [Home](../README.md)
+[← Prev](media-backend-conformance.md) · [Home](index.md) · [Next →](ocp.md)

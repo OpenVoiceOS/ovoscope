@@ -1,6 +1,15 @@
-# End2end tests on the m2v prototype pipeline
+# model2vec routing checks
 
-`ovoscope.routing` runs a skill's end2end suite on the m2v prototype pipeline and gates the suite on its routing rate.
+<!-- agent-hint
+covers: ovoscope.routing, the routing rate gate and the list of known misroutes
+source: ovoscope/routing.py, ovoscope/pytest_plugin.py, ovoscope/cli.py
+generated: no
+verify: python3 docs/check_examples.py
+see: cli.md, minicroft.md
+-->
+
+`ovoscope.routing` runs the end2end suite of a skill on the model2vec prototype pipeline.
+It fails the session when too many requests go to a wrong intent.
 
 ## Two gates
 
@@ -117,3 +126,7 @@ The command that writes the list does the same check at its end.
 ### When the engine changes
 
 The list holds the versions of `ovos-m2v-pipeline` and `model2vec` that it was written with. A release of the engine can move a route when no file of the skill changed. The summary then names both sets of versions. Read the changed requests, then write the list again.
+
+---
+
+[← Prev](intent-cases.md) · [Home](index.md) · [Next →](multi-engine-golden.md)

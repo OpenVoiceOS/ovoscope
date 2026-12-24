@@ -1,4 +1,12 @@
-# MediaBackend Conformance Testing
+# Media backend conformance
+
+<!-- agent-hint
+covers: MediaBackendConformanceHarness, its hooks, flags and checks
+source: ovoscope/media_backend.py, test/unittests/test_media_backend.py
+generated: no
+verify: python3 docs/check_examples.py
+see: media-fakes.md, media-testing.md
+-->
 
 `MediaBackendConformanceHarness` (`ovoscope.media_backend`) checks the events that a MediaBackend v2 plugin reports. The plugin calls `report(PlaybackEvent, **data)`, and the harness compares each call with the rules in `ovos_plugin_manager.templates.media`. The harness runs the backend alone, with the plugin's own fake player. It needs no daemon and no bus.
 
@@ -197,4 +205,4 @@ The harness does not check these rules:
 - Player-side harness: [media-testing.md](media-testing.md)
 
 ---
-[← Media Provider Testing](media-provider-testing.md) · [Home](../README.md) · [OCP →](ocp.md)
+[← Prev](media-provider-testing.md) · [Home](index.md) · [Next →](media-fakes.md)

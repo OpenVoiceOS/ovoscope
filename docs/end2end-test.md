@@ -1,191 +1,173 @@
 # End2EndTest
-`End2EndTest` is the primary API. It wires together `MiniCroft`, `CaptureSession`, and all assertion logic into a single declarative test object.
-## Class: `End2EndTest`: `ovoscope/__init__.py`
+
+<!-- agent-hint
+covers: the fields, checks, recording and fixture files of End2EndTest
+source: ovoscope/__init__.py
+generated: no
+verify: python3 docs/check_examples.py
+see: capture-session.md, minicroft.md
+-->
+
+`End2EndTest` holds one test as data. It sends the source messages, records the answer and compares it with a list.
+
 ```python
-from ovoscope import End2EndTest
-```
-A `dataclass`. Configure once, call `.execute()` to run.
-`End2EndTest.execute`: `ovoscope/__init__.py`
----
-## Fields
-### Core
-| Field | Type | Default | Description |
-|---|---|---|---|
-| `skill_ids` | `list[str]` | required | Skill plugin IDs to load |
-| `source_message` | `Message \| list[Message]` | required | Input message(s). Standardized to list on init. |
-| `expected_messages` | `list[Message]` | required | Ordered expected response sequence |
-| `expected_boot_sequence` | `list[Message]` | `[]` | Startup messages to validate before running |
-### Message Filtering
-| Field | Type | Default | Description |
-|---|---|---|---|
-| `eof_msgs` | `list[str]` | `["ovos.utterance.handled"]` | Message types that end capture |
-| `ignore_messages` | `list[str]` | `["ovos.skills.settings_changed"]` | Message types to discard. Each name is exact: pass `both_spellings([...])` to discard a topic of the namespace migration under its legacy name and its spec name |
-| `ignore_gui` | `bool` | `True` | Discard GUI namespace messages |
-| `async_messages` | `list[str]` | `[]` | Message types arriving from external threads (collected separately, unordered) |
-### Routing Tracking
-| Field | Type | Default | Description |
-|---|---|---|---|
-| `flip_points` | `list[str]` | `[]` | After receiving this message type, swap expected source↔destination |
-| `entry_points` | `list[str]` | `["recognizer_loop:utterance"]` | On this message type, extract new expected source/destination from the received message context (reversed) |
-| `keep_original_src` | `list[str]` | `["ovos.skills.fallback.ping"]` | For these message types, always compare against the original source/destination |
-### Active Skill Tracking
-| Field | Type | Default | Description |
-|---|---|---|---|
-| `inject_active` | `list[str]` | `[]` | Pre-activate these skill IDs before the test runs (modifies session) |
-| `disallow_extra_active_skills` | `bool` | `False` | Fail if any unexpected skill is active |
-| `activation_points` | `list[str]` | `[]` | After this message type, `context.skill_id` must remain active |
-| `deactivation_points` | `list[str]` | `["intent.service.skills.deactivate"]` | After this message type, `context.skill_id` must NOT be active |
-| `final_session` | `Session \| None` | `None` | If set, compare last-message session against this |
-### Sub-test Toggles
-All default to `True`. Set to `False` to skip individual assertion categories:
-| Flag | What it checks |
-|---|---|
-| `test_message_number` | `len(received) == len(expected)` |
-| `test_async_messages` | All `async_messages` types were received |
-| `test_async_message_number` | Async message count matches |
-| `test_boot_sequence` | Boot messages match `expected_boot_sequence` |
-| `test_msg_type` | Each `msg_type` matches |
-| `test_msg_data` | Each expected data key/value is present in received |
-| `test_msg_context` | Each expected context key/value is present in received |
-| `test_active_skills` | Active skills in session match expectations |
-| `test_routing` | `context.source` and `context.destination` match |
-| `test_final_session` | Final session matches `final_session` |
-### Internals
-| Field | Default | Description |
-|---|---|---|
-| `verbose` | `True` | Print pass/fail for each assertion |
-| `minicroft` | `None` | Provide an existing `MiniCroft` to reuse across tests |
-| `managed` | `False` | Set automatically; if `True`, `execute()` stops the minicroft after running |
----
-## `execute(timeout=30)`
-Runs the test. Raises `AssertionError` on the first failing assertion.
-If `minicroft` is `None`, creates one automatically (managed mode: stops it after the test). To run multiple tests against the same loaded skills, pass your own `MiniCroft`:
-```python
-from ovoscope import get_minicroft, End2EndTest
-croft = get_minicroft(["skill-weather.openvoiceos"])
-test1 = End2EndTest(skill_ids=[], source_message=msg1, expected_messages=[...], minicroft=croft)
-test2 = End2EndTest(skill_ids=[], source_message=msg2, expected_messages=[...], minicroft=croft)
-test1.execute()
-test2.execute()
-croft.stop()
-```
----
-## Assertion Logic Detail
-### Message count
-```
-assert len(expected_messages) == len(received_messages)
-```
-On failure, prints the first differing message type for debugging.
-### Per-message assertions
-For each `(expected, received)` pair:
-**Type check:**
-```python
-assert expected.msg_type == received.msg_type
-```
-**Data check**: subset match (expected keys must be present with matching values):
-```python
-for k, v in expected.data.items():
-    assert received.data[k] == v
-```
-**Context check**: same subset pattern:
-```python
-for k, v in expected.context.items():
-    assert received.context[k] == v
-```
-**Routing check**: tracks rolling expected source/destination:
-- Starts from `source_message[0].context["source"]` and `["destination"]`
-- On `entry_points` message: flips (`e_src, e_dst = r_dst, r_src`): the reply comes back the other way
-- On `flip_points` message: updates expected from received, then swaps
-- `keep_original_src` always uses the original, regardless of flips
-### Active skill tracking
-Session is read from each received message's context. For messages after an `activation_point`, `context.skill_id` is added to the expected active set. For messages after a `deactivation_point`, it's removed. The test then verifies all expected active skill IDs appear in the session.
-### Final session check
-Compares `active_skills`, `lang`, `pipeline`, `system_unit`, `date_format`, `time_format`, `site_id`, `session_id`, `blacklisted_skills`, `blacklisted_intents` from the session in the last received message against `final_session`.
----
-## Recording Mode: `from_message()`
-Runs a live capture against real skills and returns a ready-to-use `End2EndTest` with the captured messages as `expected_messages`.
-```python
-test = End2EndTest.from_message(
-    message=utterance,          # Message or list[Message]
-    skill_ids=["skill-weather.openvoiceos"],
-    eof_msgs=None,              # use defaults
-    flip_points=None,
-    ignore_messages=None,
-    async_messages=None,
-    timeout=20,
-)
-test.save("tests/weather_test.json")
-```
-Use this to bootstrap test fixtures from real behavior, then commit the JSON and replay in CI.
----
-## Serialization
-### `serialize(anonymize=True) -> dict`
-Returns a JSON-serializable dict. With `anonymize=True`, scrubs location data from sessions.
-### `save(path, anonymize=True)`
-Writes the serialized test to a JSON file.
-### `End2EndTest.deserialize(data) -> End2EndTest`
-Loads from a dict or JSON string.
-### `End2EndTest.from_path(path) -> End2EndTest`
-Loads from a JSON file path.
----
-## Examples
-### Testing complete intent failure (no skills)
-```python
-from ovoscope import End2EndTest
 from ovos_bus_client.message import Message
 from ovos_bus_client.session import Session
-session = Session("test-123")
-utterance = Message(
-    "recognizer_loop:utterance",
-    {"utterances": ["zorbax flibnork"], "lang": "en-us"},
-    {"session": session.serialize(), "source": "A", "destination": "B"},
-)
+from ovoscope import End2EndTest
+
+session = Session("end2end")
+utterance = Message("recognizer_loop:utterance",
+                    {"utterances": ["zorbax flibnork"], "lang": "en-US"},
+                    {"session": session.serialize(), "source": "sat", "destination": "skills"})
+
 End2EndTest(
     skill_ids=[],
     source_message=utterance,
     expected_messages=[
         utterance,
-        Message("mycroft.audio.play_sound", {"uri": "snd/error.mp3"}),
-        Message("complete_intent_failure", {}),
-        Message("ovos.utterance.handled", {}),
+        Message("mycroft.audio.play_sound"),
+        Message("ovos.intent.unmatched"),
+        Message("ovos.utterance.handled"),
     ],
 ).execute()
 ```
-### Testing a skill with pre-activated converse
+
+This is the sequence of an utterance that nothing matches.
+
+## Test content
+
+<!-- check: params ovoscope:End2EndTest -->
+
+| Field | Default | Effect |
+| :--- | :--- | :--- |
+| `skill_ids` | required | Skills to load |
+| `source_message` | required | One message or a list of messages to send in order |
+| `expected_messages` | required | `Message` objects in the expected order. A string raises `TypeError` |
+| `expected_boot_sequence` | `[]` | Messages to compare with `MiniCroft.boot_messages` |
+| `final_session` | `None` | A `Session` to compare with the session of the last message |
+
+## Capture
+
+<!-- check: params ovoscope:End2EndTest -->
+
+| Field | Default | Effect |
+| :--- | :--- | :--- |
+| `eof_msgs` | `DEFAULT_EOF` | Types that end the capture: `ovos.utterance.handled` |
+| `eof_count` | `1` | Number of end messages to wait for |
+| `ignore_messages` | `DEFAULT_IGNORED` | Types to discard. Each name is exact |
+| `ignore_gui` | `True` | Also discard the [GUI topics](capture-session.md#ignored-messages) |
+| `async_messages` | `[]` | Types to record apart, with no order |
+| `skill_id` | `None` | Keep only the messages with this `context.skill_id` |
+| `pipeline_id` | `None` | Keep only the messages with this `context.pipeline_id` |
+
+When `skill_id` or `pipeline_id` is set, the routing check does not run.
+
+## Routing and active skills
+
+<!-- check: params ovoscope:End2EndTest -->
+
+| Field | Default | Effect |
+| :--- | :--- | :--- |
+| `entry_points` | `DEFAULT_ENTRY_POINTS` | After these types, expect `source` and `destination` of the reply, swapped |
+| `flip_points` | `DEFAULT_FLIP_POINTS` | After these types, swap the expected pair |
+| `keep_original_src` | `DEFAULT_KEEP_SRC` | These types keep the pair of the first source message |
+| `inject_active` | `[]` | Skills to activate in the session before the test |
+| `activation_points` | `DEFAULT_ACTIVATION` | After these types, `context.skill_id` must be active |
+| `deactivation_points` | `DEFAULT_DEACTIVATION` | After these types, `context.skill_id` must not be active |
+| `disallow_extra_active_skills` | `False` | Fail when another skill is active |
+
+`DEFAULT_ENTRY_POINTS` holds `recognizer_loop:utterance` only.
+A test that sends `ovos.utterance.handle` needs `entry_points=["ovos.utterance.handle"]`
+([issue 276](https://github.com/OpenVoiceOS/ovoscope/issues/276)).
+
+## Check switches
+
+<!-- check: params ovoscope:End2EndTest -->
+
+| Field | Default | Check |
+| :--- | :--- | :--- |
+| `test_message_number` | `True` | The number of messages |
+| `test_msg_type` | `True` | The type of each message |
+| `test_msg_data` | `True` | Each expected data key has the expected value |
+| `test_msg_context` | `True` | Each expected context key has the expected value |
+| `test_routing` | `True` | `source` and `destination` |
+| `test_active_skills` | `True` | The active skills of the session |
+| `test_final_session` | `True` | `final_session`, when it is set |
+| `test_boot_sequence` | `True` | `expected_boot_sequence`, when it is set |
+| `test_async_messages` | `True` | All `async_messages` types arrived |
+| `test_async_message_number` | `True` | The number of async messages |
+
+The data check and the context check read only the keys of the expected message.
+The boot check compares the two lists position by position, up to the end of the shorter list.
+
+The `final_session` check compares the active skills with the session of the last message.
+It compares the other session fields with the session of the source message, not of the last message.
+
+## Run control
+
+<!-- check: params ovoscope:End2EndTest -->
+
+| Field | Default | Effect |
+| :--- | :--- | :--- |
+| `verbose` | `True` | Print each check |
+| `minicroft` | `None` | A `MiniCroft` to use. With `None`, the test starts one and stops it |
+| `managed` | `False` | `execute()` sets this when it starts the instance |
+| `track_bus_coverage` | `False` | Record [bus coverage](bus-coverage.md) |
+| `print_bus_coverage` | `False` | Print one coverage line after the run |
+
+## Methods
+
+<!-- check: members ovoscope:End2EndTest -->
+
+| Method | Effect |
+| :--- | :--- |
+| `execute(timeout=30)` | Run the test and return the recorded messages. A failed check or a capture timeout raises `AssertionError` |
+| `assert_spoke(text, lang="en-US", timeout=30)` | Run the test, then require a `speak` message with this text. All checks of `execute` also run |
+| `from_message(message, skill_ids, ...)` | Record the answer to one message or a list, and return a test |
+| `serialize(anonymize=True)` | Return the test as a dictionary |
+| `save(path, anonymize=True)` | Write the dictionary as JSON |
+| `deserialize(data)` | Load a test from a dictionary or a JSON string |
+| `from_path(path)` | Load a test from a file |
+
+## One MiniCroft for many tests
+
 ```python
-End2EndTest(
-    skill_ids=["skill-timer.openvoiceos"],
-    source_message=utterance,
-    expected_messages=[...],
-    inject_active=["skill-timer.openvoiceos"],  # timer already in converse
-    activation_points=["speak"],               # stays active after speaking
-    deactivation_points=["intent.service.skills.deactivate"],
-).execute()
-```
-### Multi-turn test
-```python
-End2EndTest(
-    skill_ids=["skill-weather.openvoiceos"],
-    source_message=[first_utterance, follow_up],  # two turns
-    expected_messages=[...all messages from both turns...],
-    eof_msgs=["ovos.utterance.handled"],  # reset between turns
-).execute()
-```
-### Reusing MiniCroft across tests
-```python
-from ovoscope import get_minicroft, End2EndTest
-croft = get_minicroft(["skill-weather.openvoiceos"])
+from ovoscope import End2EndTest, get_minicroft
+
+minicroft = get_minicroft(["my-skill.openvoiceos"])
 try:
-    for utterance, expected in test_cases:
-        End2EndTest(
-            skill_ids=[],
-            source_message=utterance,
-            expected_messages=expected,
-            minicroft=croft,
-        ).execute()
+    for source, expected in cases:
+        End2EndTest(skill_ids=[], minicroft=minicroft,
+                    source_message=source, expected_messages=expected).execute()
 finally:
-    croft.stop()
+    minicroft.stop()
 ```
 
+## Recording
+
+```python
+from ovoscope import End2EndTest
+
+test = End2EndTest.from_message(utterance, skill_ids=["my-skill.openvoiceos"], timeout=20)
+test.save("test/fixtures/hello.json")
+```
+
+`from_message` also accepts `eof_msgs`, `flip_points`, `ignore_messages`, `ignore_gui` and `async_messages`.
+It passes other keyword arguments to `get_minicroft`.
+
+## Fixture files
+
+The file holds `skill_ids`, `source_message`, `expected_messages`, `eof_msgs`, `ignore_messages`, `ignore_gui`,
+`flip_points`, `test_msg_type`, `test_msg_data`, `test_msg_context` and `test_routing`.
+It does not hold `eof_count`, `entry_points`, `keep_original_src`, `async_messages` or `final_session`.
+Set those in code after `from_path`.
+
+With `anonymize=True`, the session location in each message becomes latitude 0, longitude 0 and `Europe/Lisbon`.
+Other data stays as recorded, so read a fixture before you commit it.
+
+A recorded test compares values that change on each run, such as `context.utterance_id`.
+Set `test_msg_context=False` to replay it ([issue 279](https://github.com/OpenVoiceOS/ovoscope/issues/279)).
+
 ---
-[← Capture Session](capture-session.md) · [Home](../README.md) · [Pipeline →](pipeline.md)
+
+[← Prev](capture-session.md) · [Home](index.md) · [Next →](pipeline.md)

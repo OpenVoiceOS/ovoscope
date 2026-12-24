@@ -694,21 +694,23 @@ class TestE2EPipelineHarnessConfigRestore(unittest.TestCase):
         self.assertNotIn(key, self._intents())
 
     def test_existing_key_is_restored(self):
+        """A plugin section of a config file is merged with PLUGIN_CONFIG."""
         import ovoscope
-        from ovoscope.config import patch_section, restore_section
+        from ovos_config.config import Configuration
+        from ovos_config.models import LocalConf
 
         key = "ovoscope_audit_r2_existing"
-        before = patch_section("intents", {key: {"original": True}})
-        try:
+        user = LocalConf(None)
+        user["intents"] = {key: {"original": True}}
+        with patch.object(Configuration, "xdg_configs", [user]):
             sub = self._make_subclass(key, {"patched": True})
             with patch.object(ovoscope, "get_minicroft",
                               return_value=self._fake_minicroft()):
                 sub.setUpClass()
-                self.assertEqual(self._intents()[key], {"patched": True})
+                self.assertEqual(self._intents()[key],
+                                 {"original": True, "patched": True})
                 sub.tearDownClass()
             self.assertEqual(self._intents()[key], {"original": True})
-        finally:
-            restore_section("intents", before)
 
     def test_two_subclasses_back_to_back_do_not_leak(self):
         import ovoscope

@@ -3,7 +3,7 @@
 Most pipeline plugins (Adapt, Padatious, Padacioso, Nebulento, Palavreado, …)
 need the same end-to-end shape:
 
-1. Mutate ``Configuration()["intents"][<config_key>]`` with a per-test config.
+1. Set ``Configuration()["intents"][<config_key>]`` to a per-test config.
 2. Spin up a ``MiniCroft`` pinned to that one pipeline.
 3. Drive the bus with utterances and capture the dispatched intent message
    (or the ``complete_intent_failure`` signal).
@@ -25,9 +25,9 @@ from typing import Any, ClassVar, Dict, List, Optional
 
 from ovos_bus_client.message import Message
 from ovos_bus_client.session import Session
-from ovos_config.config import Configuration
 from ovos_utils.log import LOG
 
+from ovoscope.config import patch_section, restore_section
 from ovoscope.version import VERSION_MAJOR, VERSION_MINOR
 
 
@@ -317,7 +317,7 @@ class E2EPipelineHarness(unittest.TestCase):
 
     mc: ClassVar[Any]
     pipeline: ClassVar[Any]
-    _orig_intents_cfg: ClassVar[Any] = None
+    _intents_before: ClassVar[Any] = None
 
     @classmethod
     def setUpClass(cls) -> None:
@@ -328,10 +328,8 @@ class E2EPipelineHarness(unittest.TestCase):
         # Import here so importing this module does not pull in MiniCroft.
         from ovoscope import get_minicroft
 
-        cfg = Configuration()
-        intents_cfg = cfg.setdefault("intents", {})
-        cls._orig_intents_cfg = intents_cfg.get(cls.CONFIG_KEY)
-        intents_cfg[cls.CONFIG_KEY] = dict(cls.PLUGIN_CONFIG or {})
+        cls._intents_before = patch_section(
+            "intents", {cls.CONFIG_KEY: dict(cls.PLUGIN_CONFIG or {})})
 
         cls.mc = get_minicroft(
             skill_ids=[],
@@ -348,12 +346,7 @@ class E2EPipelineHarness(unittest.TestCase):
         try:
             cls.mc.stop()
         finally:
-            cfg = Configuration()
-            intents_cfg = cfg.get("intents", {})
-            if cls._orig_intents_cfg is None:
-                intents_cfg.pop(cls.CONFIG_KEY, None)
-            else:
-                intents_cfg[cls.CONFIG_KEY] = cls._orig_intents_cfg
+            restore_section("intents", cls._intents_before)
 
     @property
     def bus(self):

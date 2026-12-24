@@ -334,11 +334,10 @@ class TestMiniCroftPipelineConfig(unittest.TestCase):
     def test_pipeline_config_preserves_existing_key(self):
         """If the plugin key already existed, it is restored (not deleted) after stop()."""
         from ovos_config.config import Configuration
+        from ovoscope.config import patch_section, restore_section
 
         # Pre-seed the intents config with an existing entry
-        cfg = Configuration()
-        intents_cfg = cfg.setdefault("intents", {})
-        intents_cfg["pre_existing_plugin"] = {"key": "original"}
+        before = patch_section("intents", {"pre_existing_plugin": {"key": "original"}})
 
         try:
             mc = get_minicroft(
@@ -355,7 +354,7 @@ class TestMiniCroftPipelineConfig(unittest.TestCase):
                              "original pipeline config should be restored after stop()")
         finally:
             # Clean up the pre-seeded key so it doesn't leak into other tests
-            cfg.get("intents", {}).pop("pre_existing_plugin", None)
+            restore_section("intents", before)
 
     def test_pipeline_config_none_adds_no_keys_of_its_own(self):
         """pipeline_config=None contributes nothing to Configuration()['intents'].

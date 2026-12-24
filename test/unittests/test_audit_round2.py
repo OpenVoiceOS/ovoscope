@@ -650,62 +650,79 @@ class TestE2EPipelineHarnessConfigRestore(unittest.TestCase):
             "ovoscope-audit-r2-pipeline": MagicMock()}
         return mc
 
-    def test_absent_key_is_removed_again(self):
+    @staticmethod
+    def _intents():
         from ovos_config.config import Configuration
+        return Configuration()["intents"]
+
+    def test_absent_key_is_removed_again(self):
         import ovoscope
 
-        cfg = Configuration()
-        intents = cfg.setdefault("intents", {})
         key = "ovoscope_audit_r2_absent"
-        intents.pop(key, None)
-
         sub = self._make_subclass(key, {"a": 1})
         with patch.object(ovoscope, "get_minicroft",
                           return_value=self._fake_minicroft()):
             sub.setUpClass()
-            self.assertEqual(intents[key], {"a": 1})
+            self.assertEqual(self._intents()[key], {"a": 1})
             sub.tearDownClass()
-        self.assertNotIn(key, intents,
+        self.assertNotIn(key, self._intents(),
                          "a config key the harness ADDED survived teardown")
 
-    def test_existing_key_is_restored(self):
-        from ovos_config.config import Configuration
+    def test_plugin_config_survives_a_later_write(self):
+        """MiniCroft writes ``lang`` before it loads the plugins, and each
+        write to a top key merges the config files again."""
         import ovoscope
+        from ovos_config.config import Configuration
 
-        cfg = Configuration()
-        intents = cfg.setdefault("intents", {})
+        key = "ovoscope_audit_r2_later_write"
+        lang = Configuration()["lang"]
+        seen = {}
+
+        def boot(*args, **kwargs):
+            Configuration()["lang"] = kwargs["lang"]
+            seen.update(self._intents().get(key) or {})
+            return self._fake_minicroft()
+
+        sub = self._make_subclass(key, {"a": 1})
+        try:
+            with patch.object(ovoscope, "get_minicroft", side_effect=boot):
+                sub.setUpClass()
+                sub.tearDownClass()
+        finally:
+            Configuration()["lang"] = lang
+        self.assertEqual(seen, {"a": 1})
+        self.assertNotIn(key, self._intents())
+
+    def test_existing_key_is_restored(self):
+        import ovoscope
+        from ovoscope.config import patch_section, restore_section
+
         key = "ovoscope_audit_r2_existing"
-        intents[key] = {"original": True}
+        before = patch_section("intents", {key: {"original": True}})
         try:
             sub = self._make_subclass(key, {"patched": True})
             with patch.object(ovoscope, "get_minicroft",
                               return_value=self._fake_minicroft()):
                 sub.setUpClass()
-                self.assertEqual(intents[key], {"patched": True})
+                self.assertEqual(self._intents()[key], {"patched": True})
                 sub.tearDownClass()
-            self.assertEqual(intents[key], {"original": True})
+            self.assertEqual(self._intents()[key], {"original": True})
         finally:
-            intents.pop(key, None)
+            restore_section("intents", before)
 
     def test_two_subclasses_back_to_back_do_not_leak(self):
-        from ovos_config.config import Configuration
         import ovoscope
 
-        cfg = Configuration()
-        intents = cfg.setdefault("intents", {})
-        for key in ("ovoscope_audit_r2_first", "ovoscope_audit_r2_second"):
-            intents.pop(key, None)
-
+        keys = ("ovoscope_audit_r2_first", "ovoscope_audit_r2_second")
         with patch.object(ovoscope, "get_minicroft",
                           return_value=self._fake_minicroft()):
-            for key in ("ovoscope_audit_r2_first",
-                        "ovoscope_audit_r2_second"):
+            for key in keys:
                 sub = self._make_subclass(key, {"k": key})
                 sub.setUpClass()
                 sub.tearDownClass()
 
-        for key in ("ovoscope_audit_r2_first", "ovoscope_audit_r2_second"):
-            self.assertNotIn(key, intents)
+        for key in keys:
+            self.assertNotIn(key, self._intents())
 
 
 class TestE2EHelpersOnAFakeBus(unittest.TestCase):

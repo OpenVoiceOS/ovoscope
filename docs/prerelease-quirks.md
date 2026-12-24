@@ -5,6 +5,11 @@ reset at each stable release.
 
 ## next alpha
 
+- `E2EPipelineHarness.PLUGIN_CONFIG` and the `pipeline_config` of `MiniCroft`
+  are written into the runtime patch of `Configuration()`, so a later write of
+  the configuration does not remove them. The values are merged with the
+  defaults of the plugin section in `mycroft.conf`. See
+  [docs/minicroft.md](minicroft.md).
 - `get_m2v_minicroft()` now boots the model2vec classifier and model2vec
   prototype mode side by side by default (`prototype=True`), via the new
   `M2V_DUAL_PIPELINE`, so a skill's labels route whether or not they are in

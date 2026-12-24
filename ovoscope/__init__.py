@@ -24,6 +24,8 @@ from ovos_spec_tools.messages import MIGRATION_MAP, SPEC_TO_LEGACY
 from ovos_workshop.skills.api import SkillApi
 from ovos_workshop.skills.ovos import OVOSSkill
 
+from ovoscope.config import patch_section, restore_section
+
 SerializedMessage = Dict[str, Union[str, Dict[str, Any]]]
 SerializedTest = Dict[str, Union[str, bool, List[str], SerializedMessage]]
 
@@ -609,12 +611,6 @@ class MiniCroft(SkillManager):
             self._default_pipeline = merged
 
         self._original_pipeline: Optional[List[str]] = None
-        self._original_cfg_pipeline: Optional[List[str]] = None
-        self._had_cfg_pipeline: bool = False
-        self._original_blacklisted_skills: Optional[List[str]] = None
-        self._had_blacklisted_skills: bool = False
-        self._original_blacklisted_intents: Optional[List[str]] = None
-        self._had_blacklisted_intents: bool = False
         self._lang = lang
         self._secondary_langs = secondary_langs
         self._original_lang: Optional[str] = None
@@ -623,8 +619,8 @@ class MiniCroft(SkillManager):
         self._original_secondary_langs: Optional[List[str]] = None
         self._had_secondary_langs: bool = False
         self._pipeline_config: Optional[Dict[str, Dict]] = pipeline_config
-        self._original_pipeline_configs: Dict[str, Optional[Dict]] = {}
-        self._had_pipeline_configs: Dict[str, bool] = {}
+        # section of the config -> what its runtime patch had before the boot
+        self._config_before: Dict[str, Optional[Dict]] = {}
 
         if isolate_config:
             # Replace user XDG configs (e.g. ~/.config/mycroft/mycroft.conf) with
@@ -662,13 +658,8 @@ class MiniCroft(SkillManager):
         # (the key used under Configuration()["intents"]), e.g.:
         #   {"ovos_m2v_pipeline": {"model": "Jarbas/ovos-model2vec-..."}}
         if self._pipeline_config:
-            cfg = Configuration()
-            intents_cfg = cfg.setdefault("intents", {})
-            for plugin_key, plugin_cfg in self._pipeline_config.items():
-                self._had_pipeline_configs[plugin_key] = plugin_key in intents_cfg
-                self._original_pipeline_configs[plugin_key] = intents_cfg.get(plugin_key)
-                intents_cfg[plugin_key] = plugin_cfg
-                LOG.debug(f"ovoscope: pipeline_config patched '{plugin_key}'")
+            self._patch_config("intents", self._pipeline_config)
+            LOG.debug(f"ovoscope: pipeline_config patched {list(self._pipeline_config)}")
 
         # Blacklist every installed pipeline plugin the chosen pipeline
         # doesn't need, BEFORE super().__init__() constructs IntentService.
@@ -679,17 +670,10 @@ class MiniCroft(SkillManager):
         # OTHER installed pipeline plugin (e.g. ovos-m2v-pipeline, whose
         # handle_sync_intents does a synchronous sleep(3) on init) and gains
         # nothing.
-        self._original_blacklisted_pipelines: Optional[List[str]] = None
-        self._had_blacklisted_pipelines: bool = False
         if self._default_pipeline is not None:
-            cfg = Configuration()
-            intents_cfg = cfg.setdefault("intents", {})
-            self._had_blacklisted_pipelines = "blacklisted_pipelines" in intents_cfg
-            self._original_blacklisted_pipelines = intents_cfg.get("blacklisted_pipelines")
-            intents_cfg["blacklisted_pipelines"] = _compute_pipeline_blacklist(
-                self._default_pipeline)
-            LOG.debug(f"ovoscope: blacklisted_pipelines set to "
-                      f"{intents_cfg['blacklisted_pipelines']}")
+            blacklist = _compute_pipeline_blacklist(self._default_pipeline)
+            self._patch_config("intents", {"blacklisted_pipelines": blacklist})
+            LOG.debug(f"ovoscope: blacklisted_pipelines set to {blacklist}")
 
         self.boot_messages: List[Message] = []
         bus = FakeBus(modernize=self._modernize,
@@ -972,17 +956,9 @@ class MiniCroft(SkillManager):
             # 2. Configuration()["intents"]["pipeline"] — controls sessions
             #    created via `Session()` constructor, which reads
             #    `Configuration().get('intents', {}).get('pipeline')`.
-            #    Note: Configuration.reload() does NOT invalidate the dict cache
-            #    in-place, so we must patch the live singleton directly.
             self._original_pipeline = SessionManager.get_default_session().pipeline[:]
             SessionManager.get_default_session().pipeline = self._default_pipeline
-            cfg = Configuration()
-            intents_cfg = cfg.get("intents", {})
-            self._had_cfg_pipeline = "pipeline" in intents_cfg
-            self._original_cfg_pipeline = intents_cfg.get("pipeline")
-            if "intents" not in cfg:
-                cfg["intents"] = {}
-            cfg["intents"]["pipeline"] = self._default_pipeline
+            self._patch_config("intents", {"pipeline": self._default_pipeline})
             LOG.debug(f"ovoscope: default session pipeline set "
                       f"({len(self._default_pipeline)} stages, "
                       f"was {len(self._original_pipeline)})")
@@ -991,22 +967,17 @@ class MiniCroft(SkillManager):
             SessionManager.get_default_session().lang = self._lang
         if self._isolated_config:
             # Session.__init__ reads Configuration()["skills"]["blacklisted_skills"]
-            # and Configuration()["intents"]["blacklisted_intents"] from the live
-            # singleton dict cache (not invalidated by reload()), so we must patch
-            # the cache directly — same pattern as the pipeline patch above.
-            cfg = Configuration()
-            skills_cfg = cfg.setdefault("skills", {})
-            intents_cfg = cfg.setdefault("intents", {})
-            self._had_blacklisted_skills = "blacklisted_skills" in skills_cfg
-            self._original_blacklisted_skills = skills_cfg.get("blacklisted_skills")
-            self._had_blacklisted_intents = "blacklisted_intents" in intents_cfg
-            self._original_blacklisted_intents = intents_cfg.get("blacklisted_intents")
-            skills_cfg["blacklisted_skills"] = []
-            intents_cfg["blacklisted_intents"] = []
+            # and Configuration()["intents"]["blacklisted_intents"]
+            self._patch_config("skills", {"blacklisted_skills": []})
+            self._patch_config("intents", {"blacklisted_intents": []})
             LOG.debug("ovoscope: blacklisted_skills and blacklisted_intents cleared")
         LOG.info("Skills all loaded!")
         self.status.set_ready()
         self.bus.remove("message", self.handle_boot_message)
+
+    def _patch_config(self, section: str, values: Dict[str, Any]) -> None:
+        """Set keys of a config section until ``stop()``."""
+        self._config_before.setdefault(section, patch_section(section, values))
 
     def inject_message(self, msg: Message) -> None:
         """Emit an arbitrary message onto the FakeBus during a test.
@@ -1078,34 +1049,10 @@ class MiniCroft(SkillManager):
                 pass
         if self._default_pipeline is not None and self._original_pipeline is not None:
             SessionManager.get_default_session().pipeline = self._original_pipeline
-            cfg = Configuration()
-            if "intents" in cfg:
-                if self._had_cfg_pipeline:
-                    cfg["intents"]["pipeline"] = self._original_cfg_pipeline
-                else:
-                    cfg["intents"].pop("pipeline", None)
             LOG.debug("ovoscope: default session pipeline restored")
-        if self._default_pipeline is not None:
-            cfg = Configuration()
-            intents_cfg = cfg.setdefault("intents", {})
-            if self._had_blacklisted_pipelines:
-                intents_cfg["blacklisted_pipelines"] = self._original_blacklisted_pipelines
-            else:
-                intents_cfg.pop("blacklisted_pipelines", None)
-            LOG.debug("ovoscope: blacklisted_pipelines restored")
-        if self._isolated_config:
-            cfg = Configuration()
-            skills_cfg = cfg.get("skills", {})
-            intents_cfg = cfg.get("intents", {})
-            if self._had_blacklisted_skills:
-                skills_cfg["blacklisted_skills"] = self._original_blacklisted_skills
-            else:
-                skills_cfg.pop("blacklisted_skills", None)
-            if self._had_blacklisted_intents:
-                intents_cfg["blacklisted_intents"] = self._original_blacklisted_intents
-            else:
-                intents_cfg.pop("blacklisted_intents", None)
-            LOG.debug("ovoscope: blacklisted_skills and blacklisted_intents restored")
+        for section, before in self._config_before.items():
+            restore_section(section, before)
+        LOG.debug(f"ovoscope: config restored: {list(self._config_before)}")
         if self._lang is not None:
             cfg = Configuration()
             if self._had_lang:
@@ -1121,15 +1068,6 @@ class MiniCroft(SkillManager):
             else:
                 cfg.pop("secondary_langs", None)
             LOG.debug("ovoscope: secondary_langs restored")
-        if self._pipeline_config:
-            cfg = Configuration()
-            intents_cfg = cfg.get("intents", {})
-            for plugin_key in self._pipeline_config:
-                if self._had_pipeline_configs.get(plugin_key):
-                    intents_cfg[plugin_key] = self._original_pipeline_configs[plugin_key]
-                else:
-                    intents_cfg.pop(plugin_key, None)
-            LOG.debug("ovoscope: pipeline_config restored")
         if self._isolated_config and self._original_xdg_configs is not None:
             Configuration.xdg_configs = self._original_xdg_configs
             Configuration.reload()

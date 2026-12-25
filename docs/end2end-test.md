@@ -44,7 +44,7 @@ This is the sequence of an utterance that nothing matches.
 | `source_message` | required | One message or a list of messages to send in order |
 | `expected_messages` | required | `Message` objects in the expected order. A string raises `TypeError` |
 | `expected_boot_sequence` | `[]` | Messages to compare with `MiniCroft.boot_messages` |
-| `final_session` | `None` | A `Session` to compare with the session of the last message |
+| `final_session` | `None` | A `Session` with the expected values of the [final session check](#check-switches) |
 
 ## Capture
 

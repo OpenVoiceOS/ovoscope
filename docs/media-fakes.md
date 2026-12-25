@@ -1,4 +1,12 @@
-# Fake Players for MediaBackend Tests
+# Media fakes
+
+<!-- agent-hint
+covers: ovoscope.media_fakes, PlayerThread, FakePopen and FakeProcess
+source: ovoscope/media_fakes.py, test/unittests/test_media_fakes.py
+generated: no
+verify: python3 docs/check_examples.py
+see: media-backend-conformance.md
+-->
 
 `ovoscope.media_fakes` has two fake players for the tests of a MediaBackend plugin. `PlayerThread` is the callback thread of a player that the plugin drives with verbs. `FakePopen` and `FakeProcess` replace the subprocess of a plugin that starts a player program. Use them in the driver of `MediaBackendConformanceHarness` (see [media-backend-conformance.md](media-backend-conformance.md)).
 
@@ -9,7 +17,7 @@ A real player answers on its own thread, ends a track when it chooses, and does 
 - A worker thread never joins itself.
 - Each thread is a daemon thread, and `end_all()` and `close()` end every thread, also after a failed test.
 
-`ovoscope.media_fakes.TIMEOUT` is the bound of each wait of the fakes.
+The constant `ovoscope.media_fakes.TIMEOUT` holds that bound.
 
 ## PlayerThread
 
@@ -68,6 +76,8 @@ A `FakeProcess` has no `stdin`, `stdout` or `communicate()`, so it does not repl
 ## Example: a plugin that starts a player process
 
 The monitor thread of `ProcessBackend` starts the process, waits for it, and reports its end through `report_track_end()`. The driver patches the test module, so the backend uses `FakePopen`.
+
+`ProcessBackend` holds its own lock while it reports, to keep the example short. Do not copy this into a plugin: `MediaBackend.report` states that a plugin MUST NOT hold a lock of its own across `report()` or `report_track_end()`.
 
 ```python
 import signal
@@ -403,4 +413,4 @@ class TestCallbackBackend(MediaBackendConformanceHarness):
 - Read `PlayerThread.errors` at the end of a test, and fail the test when it is not empty.
 
 ---
-[← MediaBackend Conformance](media-backend-conformance.md) · [Home](../README.md)
+[← Prev](media-backend-conformance.md) · [Home](index.md) · [Next →](ocp.md)

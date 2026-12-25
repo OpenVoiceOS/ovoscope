@@ -1,145 +1,156 @@
-# Intent Cases
-`ovoscope.intent_cases` lets skill authors describe expected intent routing
-as plain-text files instead of Python. Adding a phrase, an intent, or a
-whole new language is a pure text edit — no test code required.
+# Intent case files
 
-```python
-from ovoscope.intent_cases import register_intent_case_tests
-```
+<!-- agent-hint
+covers: tests from .intent.test files, the expected messages, registration and pytest discovery
+source: ovoscope/intent_cases.py, ovoscope/pytest_plugin.py
+generated: no
+verify: python3 docs/check_examples.py
+see: cli.md, end2end-test.md
+-->
 
-## Layout
+`ovoscope.intent_cases` makes tests from text files. Each line of a file is one utterance.
+The file name says which intent must match.
 
-```
+```text
 test/end2end/cases/
-    <lang>/
-        <IntentName>.intent.test     # one utterance per line, expected
-                                      # to match <IntentName>
-        no_match.test                # utterances expected to match
-                                      # NO intent of this skill
+    en-US/
+        WhoAreYou.intent.test    # each line must match the intent WhoAreYou
+        no_match.test            # no intent of the skill must match these lines
 ```
 
-`#` comments and blank lines are ignored in `.test` files.
+Empty lines and lines that start with `#` are ignored.
+[`ovoscope generate --format intent-cases`](cli.md#ovoscope-generate) writes these files from the templates of a skill.
 
-To start from the skill's own templates instead of an empty folder,
-`ovoscope generate --skill <id> --format intent-cases --out test/end2end/cases`
-writes one `<Intent>.intent.test` per intent, each opening with a comment
-that marks it as generated (see [cli.md](cli.md#ovoscope-generate-golden-rows-drafted-from-a-skills-templates)).
-Edit them and add your own phrasings; `no_match.test` stays hand-written.
-
-## Usage
-
-One call, in a test module owned by the skill:
+## Register the tests
 
 ```python
 # test/end2end/test_intents.py
 from pathlib import Path
-from ovoscope.intent_cases import register_intent_case_tests
+
+from ovoscope.intent_cases import DEFAULT_IGNORE_MESSAGES, register_intent_case_tests
+from ovoscope import PADACIOSO_PIPELINE
 
 register_intent_case_tests(
     globals(),
-    skill_id="ovos-skill-personal.openvoiceos",
-    handlers={
-        "WhoAreYou": "PersonalSkill.handle_who_are_you_intent",
-        "WhatAreYou": "PersonalSkill.handle_what_are_you_intent",
-    },
+    skill_id="my-skill.openvoiceos",
+    handlers={"WhoAreYou": "MySkill.handle_who_are_you"},
     cases_dir=Path(__file__).parent / "cases",
+    pipelines={"Padacioso": PADACIOSO_PIPELINE},
+    ignore_messages=DEFAULT_IGNORE_MESSAGES + ["ovos.intent.matched",
+                                               "ovos.intent.handler.start",
+                                               "ovos.intent.handler.complete",
+                                               "recognizer_loop:audio_output_start",
+                                               "recognizer_loop:audio_output_end"],
 )
 ```
 
-The call creates one `unittest.TestCase` class per pipeline family in the
-caller's module — `TestPadatious`, `TestPadacioso`, `TestM2V`, and
-`TestDefaultPipeline` by default — each containing one `test_*` method per
-`(lang, utterance)` pair found under `cases_dir`. A test passes if its
-pipeline family routes the utterance to the expected intent, matching
-realistic production cascade behaviour. Pass `pipelines={...}` to override
-the generated set with a subset, or with custom pipeline stage lists.
+The call adds one `unittest.TestCase` class for each pipeline family, here `TestPadacioso`.
+Each class has one test for each pair of language and utterance.
 
----
+## Expected messages
 
-## `IntentCase` (`ovoscope/intent_cases.py`)
-Frozen dataclass: a single expectation — `utterance` in `lang` should match
-`intent`.
+For a case with an intent, the test requires these message types in this order.
 
-| Field | Type | Description |
-|---|---|---|
-| `lang` | `str` | Language directory the case came from. |
-| `utterance` | `str` | The utterance text. |
-| `intent` | `Optional[str]` | Expected canonical intent name (`"<IntentName>"`, the `.intent` suffix is folded off), or `None` to assert the utterance falls through to `complete_intent_failure`. |
-| `source` | `Path` | The `.test` file the case was read from. |
+1. The source utterance.
+2. `<skill_id>.activate`
+3. `<skill_id>:<intent>`
+4. `mycroft.skill.handler.start`, with the handler name from `handlers`
+5. `mycroft.skill.handler.complete`
+6. `ovos.utterance.handled`
 
-## `load_intent_cases(cases_dir, known_intents=None) -> List[IntentCase]`
-Discover every `IntentCase` under `cases_dir`. Returns `[]` if `cases_dir`
-does not exist. If `known_intents` is given, every discovered intent name (suffix folded)
-filename found is validated against it — a typo raises `AssertionError`
-instead of being silently skipped.
+The number of messages must match. ovos-core also sends `ovos.intent.matched`, `ovos.intent.handler.start`
+and `ovos.intent.handler.complete`.
+When the skill speaks, `MiniCroft` also sends `recognizer_loop:audio_output_start` and
+`recognizer_loop:audio_output_end`.
+Put all five in `ignore_messages`, as the example does.
 
-## `assert_intent_case(minicroft, skill_id, handlers, case, pipeline, *, ignore_messages=None, timeout=30) -> None`
-Fire `case.utterance` through `pipeline` on a running `minicroft` and assert
-routing, using `End2EndTest` under the hood.
+For a line of `no_match.test`, the test requires the source utterance, `complete_intent_failure` and `ovos.utterance.handled`.
+ovos-core sends the no-match message as `ovos.intent.unmatched`, so the type check of such a case fails with it.
 
-- `case.intent is None` — asserts the full `source_message` →
-  `complete_intent_failure` → `ovos.utterance.handled` sequence.
-- Otherwise — asserts `source_message` → `<skill_id>.activate` →
-  `<skill_id>:<intent>` → `mycroft.skill.handler.start` →
-  `mycroft.skill.handler.complete` → `ovos.utterance.handled`, using
-  `handlers[case.intent]` as the expected handler name. Raises
-  `AssertionError` up front if `case.intent` has no entry in `handlers`.
+`DEFAULT_IGNORE_MESSAGES` holds `speak` and `mycroft.audio.play_sound`, each with its `ovos.*` name,
+and `ovos.common_play.stop.response`. A list that you give replaces this default.
 
-`ignore_messages` defaults to `DEFAULT_IGNORE_MESSAGES` (`"speak"`,
-`"mycroft.audio.play_sound"`, `"ovos.common_play.stop.response"`, each under
-its legacy and its spec name) — message types that are noisy or
-non-deterministic and should not be asserted on.
+## Pipeline families
 
-## `register_intent_case_tests(target_globals, *, skill_id, handlers, cases_dir, pipelines=None, ignore_messages=None, timeout=30, m2v_warmup=10.0) -> Dict[str, type]`
-Create per-pipeline `TestCase` classes in `target_globals` (pass `globals()`
-from the calling test module so pytest collects them).
+With no `pipelines` argument, the families are `Padatious`, `Padacioso`, `M2V` and `DefaultPipeline`.
+The shared `MiniCroft` boots the [lean default pipeline](minicroft.md#lean-default-pipeline), which does not load model2vec.
+The `M2V` cases cannot match, so give `pipelines` without that family.
 
-| Parameter | Default | Description |
-|---|---|---|
-| `target_globals` | required | `globals()` of the caller's test module. |
-| `skill_id` | required | Full skill plugin id, e.g. `"my-skill.author"`. |
-| `handlers` | required | `{"<IntentName>.intent": "<HandlerMethodName>"}`, covering every intent referenced by case files. |
-| `cases_dir` | required | Directory containing `<lang>/<Intent>.intent.test` and optional `<lang>/no_match.test` files. |
-| `pipelines` | `None` | `{class_suffix: pipeline_stage_list}` to override the default per-family classes (`DEFAULT_PIPELINE_FAMILIES`: Padatious, Padacioso, M2V, DefaultPipeline). |
-| `ignore_messages` | `None` | Extra message types to filter out of comparison, added to `DEFAULT_IGNORE_MESSAGES`. |
-| `timeout` | `30` | Per-case execution timeout, in seconds. |
-| `m2v_warmup` | `10.0` | Seconds to wait (upper bound) after booting `MiniCroft` for the m2v pipeline to finish syncing its label index. Set to `0` if not running M2V cases. |
+All classes share one `MiniCroft` for each pair of skill id and languages. Only one instance stays alive.
+`m2v_warmup` limits the wait after the boot for the model2vec label sync, in seconds. The limit is at least 5 seconds.
+When no intent registers in that time, the wait is 3.5 seconds longer. `0` skips the wait.
 
-Returns `{}` with no classes created if `cases_dir` has no case files —
-this lets a freshly-copied template pass collection before any `.test`
-files are added.
+## IntentCase
 
-All generated test classes share one `MiniCroft` instance per
-`(skill_id, langs)` key, booted lazily on first use and cached at module
-scope. It is registered with `atexit` (`stop_shared_minicrofts()`) so it
-does not leak process-wide `SessionManager`/`Configuration` patches past
-the test run. At most one shared instance is kept alive at a time —
-requesting a different `(skill_id, langs)` key stops the cached instance
-first, since two live `MiniCroft`s fight over the same globals.
+<!-- check: params intent_cases:IntentCase -->
 
-## `autodiscover_from_conftest(conftest_dir, target_globals) -> Dict[str, type]`
-Zero-boilerplate alternative to calling `register_intent_case_tests`
-directly: looks for an `ovoscope_intent_cases` dict in the conftest
-namespace and calls `register_intent_case_tests` with it. A skill opts in
-by adding a `conftest.py` next to its `cases/` directory:
+| Field | Default | Effect |
+| :--- | :--- | :--- |
+| `lang` | required | The language directory |
+| `utterance` | required | The line |
+| `intent` | required | The intent name with no `.intent` suffix, or `None` for no match |
+| `source` | required | The file |
+
+## Functions
+
+`load_intent_cases(cases_dir, known_intents=None)` returns the cases, or an empty list when the directory is absent.
+With `known_intents`, a file for another intent raises `AssertionError`.
+
+`assert_intent_case` runs one case on a `MiniCroft`.
+
+<!-- check: params intent_cases:assert_intent_case -->
+
+| Parameter | Default | Effect |
+| :--- | :--- | :--- |
+| `minicroft` | required | A running instance with the skill |
+| `skill_id` | required | The skill under test |
+| `handlers` | required | `{intent name: handler name}` |
+| `case` | required | An `IntentCase` |
+| `pipeline` | required | The stages of the session |
+| `ignore_messages` | `None` | Types to discard. A list replaces the default |
+| `timeout` | `30` | Seconds for the case |
+
+`register_intent_case_tests` creates the classes. It returns `{}` when the directory holds no case.
+
+<!-- check: params intent_cases:register_intent_case_tests -->
+
+| Parameter | Default | Effect |
+| :--- | :--- | :--- |
+| `target_globals` | required | `globals()` of the test module |
+| `skill_id` | required | The skill under test |
+| `handlers` | required | `{intent name: handler name}` for each intent of the case files. A `.intent` suffix is accepted |
+| `cases_dir` | required | The directory of the language directories |
+| `pipelines` | `None` | `{class suffix: stages}` |
+| `ignore_messages` | `None` | Types to discard. A list replaces the default |
+| `timeout` | `30` | Seconds for each case |
+| `m2v_warmup` | `10.0` | Limit of the wait for model2vec, at least 5 seconds. `0` skips the wait |
+
+## Discovery without a call
+
+The pytest plugin reads each test module that contains the name `ovoscope_intent_cases`.
+It then registers the classes from that dictionary, with `cases/` next to the module.
 
 ```python
+# test/end2end/test_intents.py
+from ovoscope import PADACIOSO_PIPELINE
+from ovoscope.intent_cases import DEFAULT_IGNORE_MESSAGES
+
 ovoscope_intent_cases = dict(
-    skill_id="my-skill.author",
-    handlers={"DoX.intent": "MySkill.handle_do_x"},
-    # optional: cases_dir, pipelines, ignore_messages, timeout, m2v_warmup
+    skill_id="my-skill.openvoiceos",
+    handlers={"WhoAreYou": "MySkill.handle_who_are_you"},
+    pipelines={"Padacioso": PADACIOSO_PIPELINE},
+    ignore_messages=DEFAULT_IGNORE_MESSAGES + ["ovos.intent.matched",
+                                               "ovos.intent.handler.start",
+                                               "ovos.intent.handler.complete",
+                                               "recognizer_loop:audio_output_start",
+                                               "recognizer_loop:audio_output_end"],
 )
 ```
 
-The ovoscope pytest plugin's `pytest_collect_directory` hook discovers this
-conftest, walks `<dir>/cases/`, and generates the same `TestCase` classes
-`register_intent_case_tests` would have created. Returns `{}` if the
-conftest has no `ovoscope_intent_cases` or the cases directory does not
-exist.
+The dictionary also accepts `cases_dir`, `timeout` and `m2v_warmup`.
+pytest does not collect `conftest.py` as a test module, so put the dictionary in a `test_*.py` file.
+The [accuracy options](cli.md#pytest-options) report the pass rate of the cases.
 
 ---
 
-## Cross-References
-- [end2end-test.md](end2end-test.md) — `End2EndTest`, used internally by `assert_intent_case`.
-- [minicroft.md](minicroft.md) — `MiniCroft` / `get_minicroft()`, the runtime the shared instance wraps.
-- [e2e-pipeline-harness.md](e2e-pipeline-harness.md) — a lower-level harness for testing a single pipeline plugin directly against raw bus messages, rather than via `.test` case files.
+[← Prev](e2e-pipeline-harness.md) · [Home](index.md) · [Next →](m2v-routing.md)

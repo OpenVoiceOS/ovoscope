@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.17.0a3](https://github.com/OpenVoiceOS/ovoscope/tree/1.17.0a3) (2026-12-25)
+
+[Full Changelog](https://github.com/OpenVoiceOS/ovoscope/compare/1.17.0a2...1.17.0a3)
+
+**Merged pull requests:**
+
+- docs: rewrite the README and add a docs folder [\#282](https://github.com/OpenVoiceOS/ovoscope/pull/282) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
+
 ## [1.17.0a2](https://github.com/OpenVoiceOS/ovoscope/tree/1.17.0a2) (2026-12-23)
 
 [Full Changelog](https://github.com/OpenVoiceOS/ovoscope/compare/1.17.0a1...1.17.0a2)
@@ -366,10 +374,6 @@
 ## [1.6.20a1](https://github.com/OpenVoiceOS/ovoscope/tree/1.6.20a1) (2026-09-03)
 
 [Full Changelog](https://github.com/OpenVoiceOS/ovoscope/compare/1.6.19a1...1.6.20a1)
-
-**Merged pull requests:**
-
-- fix: raise CI trained-timeout to 180s and disable padaos by default [\#163](https://github.com/OpenVoiceOS/ovoscope/pull/163) ([JarbasAl](https://github.com/JarbasAl))
 
 ## [1.6.19a1](https://github.com/OpenVoiceOS/ovoscope/tree/1.6.19a1) (2026-09-03)
 

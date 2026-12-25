@@ -87,7 +87,7 @@ A row with `"source": "generated"` is never a coverage gap.
 
 | Code | Meaning |
 | :--- | :--- |
-| 0 | All rows matched |
+| 0 | All scored rows matched. A `needs_manual` row and a coverage gap are not scored |
 | 1 | A row missed |
 | 2 | No row loaded |
 | 3 | The skill did not load from `--checkout`, or reads its resources from outside it |
@@ -114,7 +114,7 @@ ovoscope golden --rows generated_en-US.jsonl \
 | `--skill` | required | The skill id that each row holds |
 | `--checkout` | `.` | The directory to read `locale/` from |
 | `--lang` | `None` | Language to draft. Repeat it or separate with commas. With no value, all languages |
-| `--out` | `None` | The `.jsonl` file, or the cases directory. With no value, the rows go to standard output |
+| `--out` | `None` | The `.jsonl` file, or the cases directory. With no value, `golden` rows go to standard output. `intent-cases` needs this flag |
 | `--format` | `golden` | `golden` rows, or `intent-cases` files |
 | `--max-per-intent` | `10` | Maximum rows for each intent and language. At least 1 |
 | `--slot` | `None` | `NAME=VALUE` for a slot with no `.entity` file. Repeat it for more slots |

@@ -67,8 +67,8 @@ Put all five in `ignore_messages`, as the example does.
 For a line of `no_match.test`, the test requires the source utterance, `complete_intent_failure` and `ovos.utterance.handled`.
 ovos-core sends the no-match message as `ovos.intent.unmatched`, so the type check of such a case fails with it.
 
-`DEFAULT_IGNORE_MESSAGES` holds `speak`, `mycroft.audio.play_sound` and `ovos.common_play.stop.response`,
-each with its `ovos.*` name. A list that you give replaces this default.
+`DEFAULT_IGNORE_MESSAGES` holds `speak` and `mycroft.audio.play_sound`, each with its `ovos.*` name,
+and `ovos.common_play.stop.response`. A list that you give replaces this default.
 
 ## Pipeline families
 
@@ -132,12 +132,22 @@ It then registers the classes from that dictionary, with `cases/` next to the mo
 
 ```python
 # test/end2end/test_intents.py
+from ovoscope import PADACIOSO_PIPELINE
+from ovoscope.intent_cases import DEFAULT_IGNORE_MESSAGES
+
 ovoscope_intent_cases = dict(
     skill_id="my-skill.openvoiceos",
     handlers={"WhoAreYou": "MySkill.handle_who_are_you"},
+    pipelines={"Padacioso": PADACIOSO_PIPELINE},
+    ignore_messages=DEFAULT_IGNORE_MESSAGES + ["ovos.intent.matched",
+                                               "ovos.intent.handler.start",
+                                               "ovos.intent.handler.complete",
+                                               "recognizer_loop:audio_output_start",
+                                               "recognizer_loop:audio_output_end"],
 )
 ```
 
+The dictionary also accepts `cases_dir`, `timeout` and `m2v_warmup`.
 pytest does not collect `conftest.py` as a test module, so put the dictionary in a `test_*.py` file.
 The [accuracy options](cli.md#pytest-options) report the pass rate of the cases.
 

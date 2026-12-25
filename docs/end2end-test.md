@@ -123,7 +123,7 @@ The check then uses the session of the last such message.
 
 | Method | Effect |
 | :--- | :--- |
-| `execute(timeout=30)` | Run the test and return the recorded messages. A failed check or a capture timeout raises `AssertionError` |
+| `execute(timeout=30)` | Run the test and return the recorded messages. A failed check or a capture timeout raises `AssertionError`. An expected key that is absent raises `KeyError` |
 | `assert_spoke(text, lang="en-US", timeout=30)` | Run the test, then require a `speak` message with this text. All checks of `execute` also run |
 | `from_message(message, skill_ids, ...)` | Record the answer to one message or a list, and return a test |
 | `serialize(anonymize=True)` | Return the test as a dictionary |

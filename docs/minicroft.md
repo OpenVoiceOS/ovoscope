@@ -130,7 +130,9 @@ It skips the wait when no skill registered an intent, or when no pipeline plugin
 | `OVOSCOPE_TRAINED_TIMEOUT` | `180` | Seconds that an idle trainer can stay silent |
 | `OVOSCOPE_TRAINED_MAX` | `600` | Maximum seconds of the whole wait |
 
-When the wait fails, `get_minicroft` stops the instance and raises `RuntimeError`.
+When no `mycroft.skills.trained` message arrives within these limits, `get_minicroft` stops the instance
+and raises `RuntimeError`. When a message arrived but the training is not complete at the limit,
+it logs a warning and returns the instance.
 `max_wait` limits only the wait for the ready state.
 The bare `ovos-core` package has no pipeline matchers. ovoscope depends on `ovos-core[plugins]`.
 

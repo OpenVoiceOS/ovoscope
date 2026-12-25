@@ -109,7 +109,10 @@ The defaults are `min_speech_seconds=0.0` and `max_silence_seconds=0.1`, so a co
 
 ## mycroft-classic-listener
 
-`bridge_recognizer_loop_to_bus(loop, bus)` sends the events of a `RecognizerLoop` to a bus, as the service does.
+`bridge_recognizer_loop_to_bus(loop, bus)` sends the wake word, record, utterance and awoken events of a
+`RecognizerLoop` to a bus. It sends a failed transcription as `recognizer_loop:speech.recognition.unknown`,
+but the service sends `mycroft.speech.recognition.unknown`.
+It does not send the `speak` and `no_internet` events of the loop.
 
 `MiniClassicListener` runs a `RecognizerLoop` on a file. The classic recognizer uses the audio energy,
 so check that events exist and not how many there are. `classic_listener_available()` tells a test to skip.

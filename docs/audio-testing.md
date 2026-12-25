@@ -41,7 +41,7 @@ with AudioServiceHarness() as harness:
 | :--- | :--- | :--- |
 | `backend_name` | `mock` | Name of the mock backend |
 | `validate_source` | `False` | Check the session source |
-| `disable_ocp` | `True` | Do not load the OCP plugin |
+| `disable_ocp` | `True` | Passed to `AudioService`. The harness loads no plugin, so the value has no effect |
 | `modernize` | `True` | A legacy topic also reaches `ovos.*` listeners |
 | `emit_legacy` | `True` | An `ovos.*` topic also reaches legacy listeners |
 
@@ -51,7 +51,7 @@ with AudioServiceHarness() as harness:
 | :--- | :--- |
 | `play(tracks, backend=None, repeat=False)` | Send the play message |
 | `pause()`, `resume()`, `stop()` | Send the message |
-| `queue(tracks)` | Add tracks |
+| `queue(tracks)` | Add tracks. Before a play, or after a stop, play them |
 | `get_track_info()` | Return the data of the track reply |
 | `list_backends()` | Return the data of the backend reply |
 | `assert_playing()` | The backend plays |
@@ -80,7 +80,7 @@ with AudioServiceHarness() as harness:
 
 | Attribute | Value |
 | :--- | :--- |
-| `played_tracks` | All URIs that the backend received |
+| `played_tracks` | The URIs of the last play message, and the URIs that `queue()` added after it |
 | `is_playing` | `True` after `play()` |
 | `is_paused` | `True` after `pause()` |
 | `current_track` | The first URI of the last list |

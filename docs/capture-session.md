@@ -39,7 +39,7 @@ minicroft.stop()
 | `terminal_signals` | `True` | Also end on `ovos.utterance.handled` |
 | `ignore_messages` | `DEFAULT_IGNORED` | Types to discard. Each name is exact |
 | `async_messages` | `[]` | Types to record apart, with no order |
-| `done` | `threading.Event()` | Set when the capture ends |
+| `done` | `threading.Event()` | Set when the last end message arrives, or by `finish()`. A timeout does not set it |
 | `timed_out` | `False` | `True` after a capture that timed out |
 | `timeout_seconds` | `None` | The timeout of that capture |
 

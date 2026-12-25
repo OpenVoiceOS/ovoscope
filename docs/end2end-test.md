@@ -101,7 +101,8 @@ The data check and the context check read only the keys of the expected message.
 The boot check compares the two lists position by position, up to the end of the shorter list.
 
 The `final_session` check compares the active skills with the session of the last message.
-It compares the other session fields with the session of the first source message.
+The other compared fields are the language, pipeline, system unit, date format, time format, site id, session id and both blacklists.
+The check compares them with the session of the first source message.
 With `test_active_skills`, each compared message for which a skill must be active replaces that session.
 The check then uses the session of the last such message.
 

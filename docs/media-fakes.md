@@ -77,6 +77,8 @@ A `FakeProcess` has no `stdin`, `stdout` or `communicate()`, so it does not repl
 
 The monitor thread of `ProcessBackend` starts the process, waits for it, and reports its end through `report_track_end()`. The driver patches the test module, so the backend uses `FakePopen`.
 
+`ProcessBackend` holds its own lock while it reports, to keep the example short. Do not copy this into a plugin: `MediaBackend.report` states that a plugin MUST NOT hold a lock of its own across `report()` or `report_track_end()`.
+
 ```python
 import signal
 import subprocess

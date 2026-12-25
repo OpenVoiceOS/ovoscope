@@ -128,7 +128,7 @@ It skips the wait when no skill registered an intent, or when no pipeline plugin
 | Environment variable | Default | Effect |
 | :--- | :--- | :--- |
 | `OVOSCOPE_TRAINED_TIMEOUT` | `180` | Seconds that an idle trainer can stay silent |
-| `OVOSCOPE_TRAINED_MAX` | `600` | Maximum seconds of the whole wait |
+| `OVOSCOPE_TRAINED_MAX` | `600` | Seconds after which a busy trainer does not extend the wait |
 
 When no `mycroft.skills.trained` message arrives within these limits, `get_minicroft` stops the instance
 and raises `RuntimeError`. When a message arrived but the training is not complete at the limit,

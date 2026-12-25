@@ -186,7 +186,9 @@ A plugin test that has its own stop sequence, with a `stop()` that can come befo
 
 ### Not checked
 
-The harness does not check these rules:
+With `CHECK_REPLAY`, the harness counts the start and end events of a replay.
+With `CHECK_STOP_WHILE_PAUSED`, it requires that a stop while paused returns `True`.
+The harness has no general check for the rules in this list:
 
 - `STOPPED` reported two times after one `stop()`.
 - A second end event (`END_OF_MEDIA` or `ERROR`) after a natural end.

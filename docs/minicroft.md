@@ -1,122 +1,229 @@
 # MiniCroft
-`MiniCroft` is a minimal, in-process OVOS Core that loads real skill plugins and runs the full intent pipeline on a `FakeBus`. It is the execution engine behind every OvoScope test.
-## Class: `MiniCroft` — `ovoscope/__init__.py:158`
-```python
-from ovoscope import MiniCroft
-```
-Subclass of `ovos_core.skill_manager.SkillManager`.
-`get_minicroft` factory — `ovoscope/__init__.py:456` Replaces the real WebSocket bus with `FakeBus`, disables components not needed for testing, and only loads the skills you specify.
-### Constructor
-```python
-MiniCroft(
-    skill_ids: list[str],
-    enable_installer: bool = False,
-    enable_intent_service: bool = True,
-    enable_event_scheduler: bool = False,
-    enable_file_watcher: bool = False,
-    enable_skill_api: bool = True,
-    extra_skills: dict[str, OVOSSkill] | None = None,
-    isolate_config: bool = True,
-    default_pipeline: list[str] | None = DEFAULT_TEST_PIPELINE,
-    lang: str | None = None,
-    secondary_langs: list[str] | None = None,
-    pipeline_config: dict[str, dict] | None = None,
-    *args, **kwargs,
-)
-```
-| Parameter | Default | Description |
-|---|---|---|
-| `skill_ids` | required | Skill plugin IDs to load (from installed entry points) |
-| `enable_installer` | `False` | Enable the runtime pip installer service |
-| `enable_intent_service` | `True` | Enable intent matching pipeline |
-| `enable_event_scheduler` | `False` | Enable scheduled event service |
-| `enable_file_watcher` | `False` | Enable settings file watcher |
-| `enable_skill_api` | `True` | Enable skill API exposure |
-| `extra_skills` | `None` | Inject skill instances directly (useful for testing a skill class before packaging) |
-| `isolate_config` | `True` | Clear user XDG configs so tests are reproducible |
-| `default_pipeline` | `DEFAULT_TEST_PIPELINE` | Override the session pipeline for deterministic intent matching |
-| `lang` | `None` | Override the system default language (`Configuration()["lang"]`). Patched before Adapt/Padatious init so vocab is registered for this language. |
-| `secondary_langs` | `None` | Set `Configuration()["secondary_langs"]`. Adapt and Padatious create per-language engines for each language in this list, enabling multilingual intent matching. |
-| `pipeline_config` | `None` | Per-pipeline plugin config overrides. A `dict` keyed by the plugin's config key under `Configuration()["intents"]` (e.g. `"ovos_m2v_pipeline"`). Patched before `super().__init__()` so pipeline plugins read overridden values during their `__init__`. Restored in `stop()`. |
-### Key attributes
-| Attribute | Type | Description |
-|---|---|---|
-| `bus` | `FakeBus` | The in-process message bus |
-| `boot_messages` | `list[Message]` | All messages captured during startup |
-| `status` | `ProcessState` | Current lifecycle state |
-### `MiniCroft.run()`
-Loads plugins and marks the runtime as ready. Called internally by `start()`. Does not block — returns after all skills are loaded.
-### `MiniCroft.stop()`
-Shuts down skills and closes the bus.
----
-## Factory: `get_minicroft()`
+
+<!-- agent-hint
+covers: MiniCroft, get_minicroft, get_m2v_minicroft, pipeline constants, timeouts
+source: ovoscope/__init__.py
+generated: no
+verify: python3 docs/check_examples.py
+see: capture-session.md, end2end-test.md
+-->
+
+`MiniCroft` is a subclass of the OVOS Core `SkillManager` that runs on a `FakeBus`.
+It loads only the skills that you name, and it runs the intent service in the test process.
+
+## get_minicroft
+
 ```python
 from ovoscope import get_minicroft
-croft = get_minicroft(
-    skill_ids: list[str] | str,
-    **kwargs  # forwarded to MiniCroft constructor
-)
+
+minicroft = get_minicroft(["my-skill.openvoiceos"])
+# ... send messages on minicroft.bus
+minicroft.stop()
 ```
-Creates, starts, and waits for a `MiniCroft` to reach `READY` state. Returns the ready instance.
+
+The function creates a `MiniCroft`, starts it and waits until it is ready.
+
+<!-- check: params ovoscope:get_minicroft -->
+
+| Parameter | Default | Effect |
+| :--- | :--- | :--- |
+| `skill_ids` | required | One skill id or a list of skill ids |
+| `max_wait` | `60` | Seconds to wait for the ready state. Then `TimeoutError` |
+| `wait_for_trained` | `True` | Wait until the intent engines finish training |
+
+It passes all other keyword arguments to `MiniCroft`.
+Call `stop()` at the end of the test. `MiniCroft` changes process-wide settings and `stop()` restores them.
+Run only one `MiniCroft` at a time in a process.
+
+## MiniCroft arguments
+
+<!-- check: params ovoscope:MiniCroft -->
+
+| Parameter | Default | Effect |
+| :--- | :--- | :--- |
+| `skill_ids` | required | Skill ids of installed skill plugins |
+| `enable_installer` | `False` | Start the skill installer service |
+| `enable_intent_service` | `True` | Start the intent service |
+| `enable_event_scheduler` | `False` | Start the event scheduler |
+| `enable_file_watcher` | `False` | Watch the settings files |
+| `enable_skill_api` | `True` | Start the skill API |
+| `extra_skills` | `None` | `{skill_id: SkillClass}` for skills that are not installed |
+| `isolate_config` | `True` | Ignore the user configuration files and clear the skill and intent blacklists |
+| `default_pipeline` | `LEAN_DEFAULT_PIPELINE` | The session pipeline. A list replaces the default |
+| `extra_pipelines` | `None` | Pipeline ids to add to the chosen pipeline |
+| `lang` | `None` | The default language |
+| `secondary_langs` | `None` | More languages that the intent engines load |
+| `pipeline_config` | `None` | `{config key: dict}` under `intents` in the configuration |
+| `modernize` | `True` | A legacy topic also reaches listeners of its `ovos.*` topic |
+| `emit_legacy` | `True` | An `ovos.*` topic also reaches listeners of its legacy topic |
+| `get_response_timeout` | `2.0` | Time limit for `get_response` of a skill in a test |
+
+`isolate_config` keeps the system configuration and the built-in defaults.
+
+<!-- check: members ovoscope:MiniCroft -->
+
+| Member | Use |
+| :--- | :--- |
+| `bus` | The `FakeBus` |
+| `boot_messages` | The messages from construction to the ready state |
+| `pipeline` | The session pipeline that the instance uses |
+| `inject_message(message)` | Send a message to the bus |
+| `stop()` | Stop the skills and restore the settings |
+
+## Lean Default Pipeline
+
+With no `default_pipeline`, `MiniCroft` uses `LEAN_DEFAULT_PIPELINE`.
+It holds stop, converse, Adapt, Padatious, Padacioso and fallback stages.
+`MiniCroft` blacklists the other installed pipeline plugins, so a boot does not load them.
+
+To add one engine, use `extra_pipelines`.
+
 ```python
-croft = get_minicroft(["skill-weather.openvoiceos", "skill-timer.openvoiceos"])
-# croft.status.state == ProcessState.READY
+from ovoscope import M2V_PIPELINE, get_minicroft
+
+minicroft = get_minicroft(["my-skill.openvoiceos"], extra_pipelines=M2V_PIPELINE)
 ```
----
-## Injecting Skills Under Test
-To test a skill class that isn't installed as a plugin, inject it directly via `extra_skills`:
+
+To replace the list, use `default_pipeline`.
+
 ```python
-from my_skill import MySkill
-croft = get_minicroft(
-    skill_ids=[],
-    extra_skills={"my-skill.test": MySkill},
-)
+from ovoscope import ADAPT_PIPELINE, get_minicroft
+
+minicroft = get_minicroft(["my-skill.openvoiceos"], default_pipeline=ADAPT_PIPELINE)
 ```
-The skill ID key must match what the skill would normally register under.
----
+
+`get_minicroft` raises `RuntimeError` when a pipeline plugin of the chosen list does not load.
+
+### Pipeline constants
+
+All of these names are in `ovoscope`.
+
+<!-- check: constants -->
+
+| Constant | Stages |
+| :--- | :--- |
+| `STOP_PIPELINE` | `ovos-stop-pipeline-plugin-high`, `ovos-stop-pipeline-plugin-medium`, `ovos-stop-pipeline-plugin-low` |
+| `CONVERSE_PIPELINE` | `ovos-converse-pipeline-plugin` |
+| `ADAPT_PIPELINE` | `ovos-adapt-pipeline-plugin-high`, `ovos-adapt-pipeline-plugin-medium`, `ovos-adapt-pipeline-plugin-low` |
+| `PADATIOUS_PIPELINE` | `ovos-padatious-pipeline-plugin-high`, `ovos-padatious-pipeline-plugin-medium`, `ovos-padatious-pipeline-plugin-low` |
+| `PADACIOSO_PIPELINE` | `ovos-padacioso-pipeline-plugin-high`, `ovos-padacioso-pipeline-plugin-medium`, `ovos-padacioso-pipeline-plugin-low` |
+| `FALLBACK_PIPELINE` | `ovos-fallback-pipeline-plugin-high`, `ovos-fallback-pipeline-plugin-medium`, `ovos-fallback-pipeline-plugin-low` |
+| `COMMON_QUERY_PIPELINE` | `ovos-common-query-pipeline-plugin` |
+| `PERSONA_PIPELINE` | `ovos-persona-pipeline-plugin-high`, `ovos-persona-pipeline-plugin-low` |
+| `M2V_PIPELINE` | `ovos-m2v-pipeline-high`, `ovos-m2v-pipeline-medium`, `ovos-m2v-pipeline-low` |
+| `M2V_PROTOTYPE_PIPELINE` | `ovos-m2v-prototype-pipeline-low` |
+| `NEBULENTO_PIPELINE` | `ovos-nebulento-pipeline-plugin` |
+| `PALAVREADO_PIPELINE` | `palavreado` |
+
+`LEAN_DEFAULT_PIPELINE`, `DEFAULT_TEST_PIPELINE` and `M2V_DUAL_PIPELINE` are longer lists in `ovoscope/__init__.py`.
+`DEFAULT_TEST_PIPELINE` adds the common query stage and the low stages of Adapt, Padatious and Padacioso
+to the lean set.
+`is_pipeline_available(pipeline)` returns `True` when all stages of a list are installed.
+
+## Training wait
+
+After the ready state, `get_minicroft` waits for the intent engines to finish training.
+It skips the wait when no skill registered an intent, or when no pipeline plugin trains.
+
+| Environment variable | Default | Effect |
+| :--- | :--- | :--- |
+| `OVOSCOPE_TRAINED_TIMEOUT` | `180` | Seconds that an idle trainer can stay silent |
+| `OVOSCOPE_TRAINED_MAX` | `600` | Seconds after which a busy trainer does not extend the wait |
+
+When no `mycroft.skills.trained` message arrives within these limits, `get_minicroft` stops the instance
+and raises `RuntimeError`. When a message arrived but the training is not complete at the limit,
+it logs a warning and returns the instance.
+`max_wait` limits only the wait for the ready state.
+The bare `ovos-core` package has no pipeline matchers. ovoscope depends on `ovos-core[plugins]`.
+
 ## Multilingual Testing
-By default, Adapt and Padatious only register vocab/intents for the system's configured default language. To test skills in other languages, pass `secondary_langs`:
+
+Adapt and Padatious register intents for the default language.
+To test other languages, name them in `secondary_langs`.
+
 ```python
-croft = get_minicroft(
-    ["my-skill.openvoiceos"],
-    secondary_langs=["pt-PT", "de-DE", "es-ES"],
-)
+from ovoscope import get_minicroft
+
+minicroft = get_minicroft(["my-skill.openvoiceos"], secondary_langs=["pt-PT", "de-DE"])
 ```
-This patches `Configuration()["secondary_langs"]` before `IntentService` initializes, so Adapt creates per-language engines and registers vocab from all locale directories.
-To also change the primary language:
+
+`lang` changes the default language.
+
 ```python
-croft = get_minicroft(
-    ["my-skill.openvoiceos"],
-    lang="pt-PT",
-    secondary_langs=["en-US", "de-DE"],
-)
+from ovoscope import get_minicroft
+
+minicroft = get_minicroft(["my-skill.openvoiceos"], lang="pt-PT", secondary_langs=["en-US"])
 ```
+
+Training time grows with the number of languages. For a large set, increase `OVOSCOPE_TRAINED_MAX`.
+
+## pytest-timeout Convention
+
+The training wait can take `OVOSCOPE_TRAINED_MAX` plus `OVOSCOPE_TRAINED_TIMEOUT` seconds, which is 780 by default.
+Set `pytest-timeout` to at least 900 seconds, or lower both variables.
+A shorter `pytest-timeout` stops the test in its setup, and the failure looks like a boot failure.
+
+## Pipeline configuration
+
+`pipeline_config` replaces the configuration of a pipeline plugin for the test.
+The key is the configuration key of the plugin under `intents`.
+
+```python
+from ovoscope import M2V_PIPELINE, M2V_PUBLISHED_MODEL, get_minicroft
+
+minicroft = get_minicroft(["my-skill.openvoiceos"], default_pipeline=M2V_PIPELINE,
+                          pipeline_config={"ovos_m2v_pipeline": {"model": M2V_PUBLISHED_MODEL}})
+```
+
+## model2vec boot
+
+`get_m2v_minicroft` boots a `MiniCroft` that matches intents with model2vec.
+It needs `ovos-m2v-pipeline`, which the `engines` extra installs.
+
+```python
+from ovoscope import M2V_PUBLISHED_MODEL, get_m2v_minicroft
+
+minicroft = get_m2v_minicroft(["my-skill.openvoiceos"], model=M2V_PUBLISHED_MODEL, lang="en-US")
+```
+
+The default value of `model` is `M2V_MULTILINGUAL_MODEL`, a different checkpoint from the published one
+([issue 271](https://github.com/OpenVoiceOS/ovoscope/issues/271)).
+Name `M2V_PUBLISHED_MODEL` to test what a device loads.
+
+With the defaults, two stages run. The classifier serves the labels that the model holds.
+The prototype stage builds all other labels from the `.intent` files of the loaded skills.
+The function raises `RuntimeError` when a label is in both engines or in neither.
+
+<!-- check: params ovoscope:get_m2v_minicroft -->
+
+| Parameter | Default | Effect |
+| :--- | :--- | :--- |
+| `skill_ids` | required | Skill ids to load |
+| `model` | `M2V_MULTILINGUAL_MODEL` | The classifier checkpoint |
+| `conf_high` | `0.7` | Classifier threshold of the high stage |
+| `conf_medium` | `0.5` | Classifier threshold of the medium stage |
+| `conf_low` | `0.15` | Classifier threshold of the low stage |
+| `ignore_intents` | `None` | Labels that the classifier and the prototype stage must not use |
+| `lang` | `None` | The default language |
+| `secondary_langs` | `None` | More languages |
+| `extra_pipeline_config` | `None` | More keys for the classifier configuration |
+| `max_wait` | `300` | Seconds to wait for the ready state |
+| `wait_for_trained` | `False` | Wait for the training |
+| `prototype` | `True` | Run the prototype stage |
+| `classifier` | `True` | Run the classifier stage |
+| `prototype_ignore_intents` | `None` | Replaces the whole deny-list of the prototype stage, `ignore_intents` included |
+| `prototype_conf_high` | `None` | Prototype threshold of the high stage. `None` keeps the plugin default |
+| `prototype_conf_medium` | `None` | The same for the medium stage |
+| `prototype_conf_low` | `None` | The same for the low stage |
+
+With `classifier=False`, only the low prototype stage runs. With `prototype=False`, only the classifier runs.
+With both `False`, the function raises `ValueError`.
+
+## Boot messages
+
+`boot_messages` holds each message that the bus carries from construction to the ready state.
+It includes `mycroft.skills.train`. `End2EndTest.expected_boot_sequence` checks these messages.
+
 ---
-## Pipeline Plugin Config Overrides
-Use `pipeline_config` to override per-plugin configuration under `Configuration()["intents"]` before pipeline plugins initialize. This ensures tests are reproducible regardless of the user's local `mycroft.conf`.
 
-The key must match the plugin's config key (the key it reads under `Configuration()["intents"]`):
-
-```python
-# Force M2V to use the multilingual model regardless of mycroft.conf
-croft = get_minicroft(
-    ["my-skill.openvoiceos"],
-    default_pipeline=M2V_PIPELINE,
-    pipeline_config={
-        "ovos_m2v_pipeline": {
-            "model": "Jarbas/ovos-model2vec-intents-distiluse-base-multilingual-cased-v2",
-        }
-    },
-)
-```
-
-All overrides are restored to their original values in `MiniCroft.stop()`.
-
----
-## Boot Sequence
-On startup, MiniCroft captures all messages emitted during skill loading into `boot_messages`. These can be asserted in `End2EndTest.expected_boot_sequence`. The typical boot sequence includes:
-1. `mycroft.skills.train` — intent pipeline training request
-2. `mycroft.skills.initialized` — skills initialized
-3. `mycroft.skills.ready` — skills service ready
-4. `mycroft.ready` — all core services ready
-Skills that participate in `converse` or `fallback` registration also emit messages during boot (e.g. `ovos.skills.fallback.register`).
+[← Prev](ci-integration.md) · [Home](index.md) · [Next →](capture-session.md)

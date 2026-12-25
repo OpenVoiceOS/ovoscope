@@ -20,6 +20,10 @@ Provides the ``ovoscope`` command with the following subcommands:
 * ``diff``       — Compare two fixture files with colored output.
 * ``validate``   — Schema-validate one or more fixture files.
 * ``coverage``   — Scan a workspace root and report E2E test coverage.
+* ``bus-coverage`` — Run fixtures and report bus handler/emitter coverage.
+* ``golden``     — Run golden-utterance rows through one MiniCroft per locale.
+* ``generate``   — Draft golden rows from a skill's ``.intent`` templates.
+* ``known-misroutes`` — Write the list of requests that m2v routes wrong.
 
 Usage::
 
@@ -29,11 +33,15 @@ Usage::
     ovoscope diff expected.json actual.json
     ovoscope validate fixture.json
     ovoscope coverage path/to/OpenVoiceOS/
+    ovoscope bus-coverage test/fixtures/
+    ovoscope generate --skill ovos-skill-hello-world.openvoiceos \\
+        --checkout . --lang en-us --out golden_generated_en-US.jsonl
 """
 from __future__ import annotations
 
 import argparse
 import json
+import shlex
 import sys
 from typing import List, NoReturn, Optional
 
@@ -41,6 +49,17 @@ from typing import List, NoReturn, Optional
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
+
+
+def _positive_int(text: str) -> int:
+    """argparse type: an integer of at least 1."""
+    try:
+        value = int(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"invalid int value: {text!r}")
+    if value < 1:
+        raise argparse.ArgumentTypeError(f"must be at least 1, got {value}")
+    return value
 
 
 def _die(message: str, code: int = 1) -> NoReturn:
@@ -184,6 +203,12 @@ def cmd_run(args: argparse.Namespace) -> int:
         _die("MiniCroft did not reach READY state in time.")
 
     try:
+        # Hand the already-booted MiniCroft to the test. Without this,
+        # execute() boots a SECOND managed MiniCroft and both patch the same
+        # process-wide globals. `managed = False` keeps ownership here — the
+        # finally block below stops it.
+        test.minicroft = mc
+        test.managed = False
         test.execute(timeout=timeout)
         print("[run] PASS")
         return 0
@@ -211,11 +236,14 @@ def cmd_diff(args: argparse.Namespace) -> int:
     except ImportError as exc:
         _die(f"ovoscope.diff import failed: {exc}")
 
-    result = diff_fixtures(
-        expected_path=args.expected,
-        actual_path=args.actual,
-        ignore_context=not args.include_context,
-    )
+    try:
+        result = diff_fixtures(
+            expected_path=args.expected,
+            actual_path=args.actual,
+            ignore_context=not args.include_context,
+        )
+    except (OSError, ValueError) as exc:
+        _die(f"Could not diff fixtures: {exc}")
     result.print_report(color=not args.no_color)
     return 0 if result.is_identical else 1
 
@@ -223,7 +251,10 @@ def cmd_diff(args: argparse.Namespace) -> int:
 def cmd_validate(args: argparse.Namespace) -> int:
     """Schema-validate one or more fixture JSON files.
 
-    Runs basic structural validation on every fixture file.
+    Uses :func:`ovoscope.pydantic_helpers.validate_fixture` (per-message
+    schema validation against ``OpenVoiceOSMessage``) when the ``pydantic``
+    extra is installed, falling back to basic JSON structure validation
+    (required top-level keys, ``expected_messages`` is a list) otherwise.
 
     Args:
         args: Parsed CLI arguments with fixtures (list of paths).
@@ -231,10 +262,21 @@ def cmd_validate(args: argparse.Namespace) -> int:
     Returns:
         Exit code (0 = all valid, 1 = validation failure).
     """
+    try:
+        from ovoscope.pydantic_helpers import _PYDANTIC_AVAILABLE, validate_fixture
+    except ImportError:
+        _PYDANTIC_AVAILABLE = False
+        validate_fixture = None
+
     all_ok = True
     for path in args.fixtures:
         try:
+            # Structural checks always run — pydantic validation is a
+            # per-message layer on top, not a replacement (validate_fixture
+            # skips sections that are absent entirely).
             _basic_validate(path)
+            if _PYDANTIC_AVAILABLE:
+                validate_fixture(path)
             print(f"[validate] OK  {path}")
         except Exception as exc:
             print(f"[validate] FAIL  {path}: {exc}")
@@ -434,6 +476,125 @@ def cmd_bus_coverage(args: argparse.Namespace) -> int:
 # ---------------------------------------------------------------------------
 
 
+def cmd_generate(args: argparse.Namespace) -> int:
+    """Draft golden-utterance rows from a checkout's ``.intent`` templates.
+
+    Rows go to ``--out`` (or stdout) in the ``golden_utterances*.jsonl``
+    format, or with ``--format intent-cases`` to ``<out>/<lang>/
+    <Intent>.intent.test`` files. Every row is marked ``source:
+    generated``. Skipped templates and warnings go to stderr, and to
+    ``--report`` as JSON. A language given twice is read once. A requested
+    language with no locale directory, and a checkout with no ``locale/``,
+    each give a ``WARNING:`` line. Exit 0 when rows were written, 2 when
+    none were, 3 when an output file exists and ``--force`` was not given,
+    1 when the checkout is not a directory, a locale file is not UTF-8
+    text, or an output path cannot be written.
+    """
+    from pathlib import Path
+
+    from ovoscope.generate import (EXIT_EXISTS, EXIT_NOTHING_GENERATED,
+                                   UnreadableLocaleFile, find_locale_dir,
+                                   generate_rows, write_golden_rows,
+                                   write_intent_cases)
+
+    langs = [l for part in (args.lang or []) for l in part.split(",") if l]
+    slot_values: dict = {}
+    for item in args.slot or []:
+        name, sep, value = item.partition("=")
+        if not sep or not name.strip() or not value.strip():
+            _die(f"--slot takes NAME=VALUE, got {item!r}")
+        slot_values.setdefault(name.strip(), []).append(value.strip())
+    if args.format == "intent-cases" and not args.out:
+        _die("--format intent-cases needs --out <cases dir>")
+    if not Path(args.checkout).is_dir():
+        _die(f"checkout not found: {args.checkout}")
+    if args.format == "golden" and args.out and Path(args.out).exists() \
+            and not args.force:
+        _die(f"{args.out} exists; pass --force to overwrite", EXIT_EXISTS)
+
+    try:
+        result = generate_rows(Path(args.checkout), args.skill, langs=langs,
+                               max_per_intent=args.max_per_intent,
+                               slot_values=slot_values)
+    except UnreadableLocaleFile as exc:
+        _die(str(exc))
+    if find_locale_dir(Path(args.checkout)) is None:
+        print(f"WARNING: no locale directory in {args.checkout}",
+              file=sys.stderr)
+    else:
+        for lang in result.missing_langs:
+            print(f"WARNING: no locale directory for {lang} in "
+                  f"{args.checkout}", file=sys.stderr)
+    for item in result.skipped:
+        print(f"SKIPPED [{item.lang}] {item.intent} ({item.reason}): "
+              f"{item.template!r} in {item.source_file}", file=sys.stderr)
+    for item in result.warnings:
+        print(f"WARNING [{item.lang}] {item.intent} ({item.reason}): "
+              f"{item.template!r} in {item.source_file}; rows still "
+              f"generated", file=sys.stderr)
+    if args.report:
+        report = json.dumps(result.report(), indent=2, ensure_ascii=False)
+        try:
+            Path(args.report).parent.mkdir(parents=True, exist_ok=True)
+            Path(args.report).write_text(report, encoding="utf-8")
+        except OSError as exc:
+            _die(f"cannot write {args.report}: {exc.strerror}")
+
+    n_intents = sum(len(v) for v in result.intents.values())
+    print(f"{len(result.rows)} rows from {n_intents} intent(s) in "
+          f"{len(result.intents)} language(s); {len(result.skipped)} "
+          f"skipped, {len(result.warnings)} warning(s)", file=sys.stderr)
+    if not result.rows:
+        return EXIT_NOTHING_GENERATED
+
+    if args.format == "intent-cases":
+        try:
+            paths = write_intent_cases(result.rows, Path(args.out),
+                                       force=args.force)
+        except FileExistsError as exc:
+            _die(str(exc), EXIT_EXISTS)
+        print(f"wrote {len(paths)} case file(s) under {args.out}",
+              file=sys.stderr)
+    elif args.out:
+        try:
+            Path(args.out).parent.mkdir(parents=True, exist_ok=True)
+            fh = open(args.out, "w", encoding="utf-8")
+        except OSError as exc:
+            _die(f"cannot write {args.out}: {exc.strerror}")
+        with fh:
+            write_golden_rows(result.rows, fh)
+        print(f"wrote {args.out}", file=sys.stderr)
+    else:
+        write_golden_rows(result.rows, sys.stdout)
+    return 0
+
+
+def cmd_golden(args: argparse.Namespace) -> int:
+    """Run a skill's golden-utterance rows through one MiniCroft per locale.
+
+    Exit 0 when every row matched, 1 on any miss, 2 when no row loaded,
+    3 when the skill did not load from ``--checkout``, 4 when every row
+    was skipped as ``needs_manual``, 5 when the run could not boot: the
+    preset check before the run (plugin not installed, model not reachable)
+    or the boot itself, with or without a preset.
+    The loaded skill must come from ``--checkout`` (T-3351) and every
+    utterance carries its row's ``lang`` (T-3308).
+    """
+    from ovoscope.golden_minicroft import (EXIT_ROOT_DIR, RootDirMismatch,
+                                           run_golden)
+
+    locales = [l for l in (args.locales or "").split(",") if l] or None
+    pipeline = [p for p in (args.pipeline or "").split(",") if p] or None
+    per_locale = {"auto": None, "per-locale": True, "single": False}[args.processes]
+    try:
+        return run_golden(args.rows, args.skill, args.checkout,
+                          locales=locales, pipeline=pipeline,
+                          out_dir=args.out, timeout=args.timeout,
+                          per_locale_process=per_locale)
+    except RootDirMismatch as exc:
+        _die(str(exc), EXIT_ROOT_DIR)
+
+
 def _build_parser() -> argparse.ArgumentParser:
     """Build and return the top-level argument parser.
 
@@ -446,6 +607,69 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     sub = parser.add_subparsers(dest="command", metavar="COMMAND")
     sub.required = True
+
+    # --- golden ---
+    p_golden = sub.add_parser(
+        "golden",
+        help="Run golden-utterance rows through a real intent service, "
+             "one MiniCroft per locale; exit 1 on any miss.")
+    p_golden.add_argument("--rows", nargs="+", required=True,
+                          help="glob(s) of golden_utterances*.jsonl files")
+    p_golden.add_argument("--skill", required=True,
+                          help="skill id (the entry point name)")
+    p_golden.add_argument("--checkout", default=".",
+                          help="the skill checkout the loaded skill must "
+                               "come from (default: .)")
+    p_golden.add_argument("--locales", default=None,
+                          help="comma-separated lang list to run (default: all)")
+    p_golden.add_argument("--pipeline", default=None,
+                          help="a preset (repo, m2v-prototype, m2v-dual) or "
+                               "comma-separated pipeline ids. Default: repo, "
+                               "the checkout's [tool.ovoscope] pipeline, or "
+                               "MiniCroft's lean default when none is declared")
+    p_golden.add_argument("--out", default=None,
+                          help="directory for scoreboard.json and predictions.jsonl")
+    p_golden.add_argument("--timeout", type=float, default=20.0,
+                          help="seconds to wait per utterance")
+    p_golden.add_argument("--processes", default="auto",
+                          choices=("auto", "per-locale", "single"),
+                          help="how many interpreters the run uses. auto "
+                               "(default): one process per locale for the m2v "
+                               "presets, one process for the whole run "
+                               "otherwise. per-locale: always one process per "
+                               "locale. single: always one process")
+
+    # --- generate ---
+    p_gen = sub.add_parser(
+        "generate",
+        help="Draft golden-utterance rows from a skill's .intent/.entity "
+             "files; every row is marked source: generated.")
+    p_gen.add_argument("--skill", required=True,
+                       help="skill id every row carries (the entry point name)")
+    p_gen.add_argument("--checkout", default=".",
+                       help="the skill checkout to read locale/ from "
+                            "(default: .)")
+    p_gen.add_argument("--lang", action="append", default=None,
+                       help="language to draft for; repeat or comma-separate. "
+                            "Default: every language under locale/")
+    p_gen.add_argument("--out", default=None,
+                       help="output .jsonl file (default: stdout), or the "
+                            "cases directory for --format intent-cases")
+    p_gen.add_argument("--format", default="golden",
+                       choices=("golden", "intent-cases"),
+                       help="golden: golden_utterances*.jsonl rows (default). "
+                            "intent-cases: <out>/<lang>/<Intent>.intent.test")
+    p_gen.add_argument("--max-per-intent", type=_positive_int, default=10,
+                       help="most rows per intent and language; templates "
+                            "take turns (default: 10)")
+    p_gen.add_argument("--slot", action="append", default=None,
+                       metavar="NAME=VALUE",
+                       help="value for a slot with no .entity file; repeatable")
+    p_gen.add_argument("--report", default=None,
+                       help="write rows per intent, skipped templates and "
+                            "warnings as JSON to this file")
+    p_gen.add_argument("--force", action="store_true",
+                       help="overwrite existing output files")
 
     # --- record ---
     p_record = sub.add_parser("record", help="Record a fixture file.")
@@ -514,7 +738,152 @@ def _build_parser() -> argparse.ArgumentParser:
         help="Print per-msg-type detail rows.",
     )
 
+    # --- known-misroutes ---
+    p_known = sub.add_parser(
+        "known-misroutes",
+        help="Write the list of requests that m2v routes wrong in an end2end suite.",
+    )
+    p_known.add_argument(
+        "paths", nargs="*", default=["test/end2end"], metavar="PATH",
+        help="Test files or directories of the suite (default: test/end2end).")
+    p_known.add_argument(
+        "--pytest-args", type=shlex.split, default=[], metavar="ARGS",
+        help="Options for pytest in one string, such as --pytest-args='-n 4'.")
+    p_known.add_argument(
+        "--runs", type=_positive_int, default=5, metavar="N",
+        help="Runs of the suite, each in a new process (default: 5).")
+    p_known.add_argument(
+        "--output", "-o", default="test/end2end/known_misroutes.json", metavar="PATH",
+        help="List to write (default: test/end2end/known_misroutes.json).")
+    p_known.add_argument(
+        "--issue", type=_issue_reference, metavar="OWNER/REPO#NUMBER",
+        help="Issue that plans the repair of every new row. Without it, the "
+             "command prints the new rows and does not write them.")
+    p_known.add_argument(
+        "--check-issues", nargs="?", metavar="LIST",
+        const="test/end2end/known_misroutes.json",
+        help="Run no test. Read LIST (default: %(const)s) and fail when a row names "
+             "an issue that is closed or does not exist.")
+
     return parser
+
+
+def _issue_reference(value: str) -> str:
+    from ovoscope.routing import issue_reference
+    try:
+        return issue_reference(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(str(exc)) from exc
+
+
+def _check_issues(known) -> int:
+    """Report the rows of *known* whose issue is not open. 1 when one is closed or missing.
+
+    An issue that GitHub gave no answer for is a warning, because an outage
+    says nothing about the list.
+    """
+    rows = known.rows_by_issue_state()
+    unknown = rows.get("unknown", [])
+    if unknown:
+        print(f"WARNING: GitHub gave no answer (no network, a rate limit or a bad "
+              f"token). {len(unknown)} of {len(known.issues)} rows were not checked.",
+              file=sys.stderr)
+    bad = [(state, row) for state in ("closed", "missing") for row in rows.get(state, [])]
+    if bad:
+        print(f"ERROR: {len(bad)} rows have no open issue. Repair the route, open the "
+              f"issue again, or name the open issue that plans the repair:",
+              file=sys.stderr)
+        for state, row in bad:
+            print(f"  {state}: {row}", file=sys.stderr)
+        return 1
+    print(f"{len(rows.get('open', []))} of {len(known.issues)} rows have an open issue")
+    return 0
+
+
+def cmd_known_misroutes(args: argparse.Namespace) -> int:
+    """Run an end2end suite several times and list what m2v routes wrong.
+
+    Each run is a new process, so each one boots and trains again. A run with
+    a failing test writes no list, because that test may have stopped before
+    its routing check. A new row without an issue is printed, not written.
+    """
+    import subprocess
+    import tempfile
+    from pathlib import Path
+
+    from ovoscope.routing import KnownMisroutes, issue_states
+
+    if args.check_issues:
+        try:
+            known = KnownMisroutes.load(args.check_issues)
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            print(f"ERROR: cannot read the list {args.check_issues}: {exc!s}", file=sys.stderr)
+            return 2
+        return _check_issues(known)
+    if args.issue:
+        state = issue_states([args.issue])[args.issue]
+        if state in ("closed", "missing"):
+            print(f"ERROR: {args.issue} is {state}. Give an open issue.", file=sys.stderr)
+            return 1
+    try:
+        old = KnownMisroutes.load(args.output)
+    except FileNotFoundError:
+        old = KnownMisroutes(frozenset())
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        print(f"ERROR: cannot read the old list {args.output}: {exc!s}. "
+              f"Correct it or remove it.", file=sys.stderr)
+        return 1
+    runs = []
+    with tempfile.TemporaryDirectory() as tmp:
+        outcomes = Path(tmp) / "outcomes.json"
+        for number in range(1, args.runs + 1):
+            print(f"run {number} of {args.runs}", flush=True)
+            result = subprocess.run(
+                [sys.executable, "-m", "pytest", *args.paths, *args.pytest_args,
+                 "-o", "ovoscope_known_misroutes=", "-o", "ovoscope_min_routing_rate=0",
+                 # one word: pytest takes a separate path that exists for a test
+                 # path, and moves the rootdir and with it the node ids
+                 f"--ovoscope-routing-outcomes={outcomes}"],
+                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                encoding="utf-8", errors="replace")
+            if result.returncode:
+                print(result.stdout)
+                print(f"ERROR: pytest ended with exit code {result.returncode}, "
+                      f"no list written", file=sys.stderr)
+                return 1
+            rows = json.loads(outcomes.read_text(encoding="utf-8"))
+            runs.append({(test, utterance): right for test, utterance, right in rows})
+    if not any(runs):
+        print("ERROR: the suite made no routing check, no list written", file=sys.stderr)
+        return 1
+    found = KnownMisroutes.from_runs(runs)
+    print(f"{len(set().union(*runs))} requests in {args.runs} runs: "
+          f"{len(found.misroutes)} always wrong, {len(found.unstable)} unstable")
+    issues = dict(old.issues)
+    if args.issue:
+        for request in found.misroutes | found.unstable:
+            issues.setdefault(request, args.issue)
+    known = found.with_issues(issues)
+    known.write(args.output)
+    before, after = old.rows(), known.rows()
+    for change, rows in (("added", after - before), ("removed", before - after)):
+        for kind, test, utterance in sorted(rows):
+            print(f"  {change} {kind}: {test} {utterance!r}")
+    print(f"Wrote {args.output}. The pytest configuration must have "
+          f"ovoscope_known_misroutes = {args.output}")
+    status = _check_issues(known)
+    unplanned = found.rows() - known.rows()
+    if unplanned:
+        print(f"ERROR: {len(unplanned)} new rows have no issue and are not on the "
+              f"list. Open an issue for each cause. Then add the rows by hand with "
+              f"their issue, or give all of them one issue with --issue:",
+              file=sys.stderr)
+        for kind, test, utterance in sorted(unplanned):
+            row = json.dumps({"test": test, "utterance": utterance, "issue": ""},
+                             ensure_ascii=False)
+            print(f"  {kind}: {row}", file=sys.stderr)
+        return 1
+    return status
 
 
 # ---------------------------------------------------------------------------
@@ -528,12 +897,15 @@ def main() -> None:
     args = parser.parse_args()
 
     dispatch = {
+        "golden": cmd_golden,
+        "generate": cmd_generate,
         "record": cmd_record,
         "run": cmd_run,
         "diff": cmd_diff,
         "validate": cmd_validate,
         "coverage": cmd_coverage,
         "bus-coverage": cmd_bus_coverage,
+        "known-misroutes": cmd_known_misroutes,
     }
 
     handler = dispatch.get(args.command)

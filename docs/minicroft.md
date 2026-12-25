@@ -116,7 +116,8 @@ All of these names are in `ovoscope`.
 | `PALAVREADO_PIPELINE` | `palavreado` |
 
 `LEAN_DEFAULT_PIPELINE`, `DEFAULT_TEST_PIPELINE` and `M2V_DUAL_PIPELINE` are longer lists in `ovoscope/__init__.py`.
-`DEFAULT_TEST_PIPELINE` adds the common query stage and the low stages to the lean set.
+`DEFAULT_TEST_PIPELINE` adds the common query stage and the low stages of Adapt, Padatious and Padacioso
+to the lean set.
 `is_pipeline_available(pipeline)` returns `True` when all stages of a list are installed.
 
 ## Training wait
@@ -200,7 +201,7 @@ The function raises `RuntimeError` when a label is in both engines or in neither
 | `conf_high` | `0.7` | Classifier threshold of the high stage |
 | `conf_medium` | `0.5` | Classifier threshold of the medium stage |
 | `conf_low` | `0.15` | Classifier threshold of the low stage |
-| `ignore_intents` | `None` | Labels that the classifier must not use |
+| `ignore_intents` | `None` | Labels that the classifier and the prototype stage must not use |
 | `lang` | `None` | The default language |
 | `secondary_langs` | `None` | More languages |
 | `extra_pipeline_config` | `None` | More keys for the classifier configuration |
@@ -208,7 +209,7 @@ The function raises `RuntimeError` when a label is in both engines or in neither
 | `wait_for_trained` | `False` | Wait for the training |
 | `prototype` | `True` | Run the prototype stage |
 | `classifier` | `True` | Run the classifier stage |
-| `prototype_ignore_intents` | `None` | Labels that the prototype stage must not use |
+| `prototype_ignore_intents` | `None` | Replaces the whole deny-list of the prototype stage, `ignore_intents` included |
 | `prototype_conf_high` | `None` | Prototype threshold of the high stage. `None` keeps the plugin default |
 | `prototype_conf_medium` | `None` | The same for the medium stage |
 | `prototype_conf_low` | `None` | The same for the low stage |

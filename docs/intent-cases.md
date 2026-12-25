@@ -38,7 +38,9 @@ register_intent_case_tests(
     pipelines={"Padacioso": PADACIOSO_PIPELINE},
     ignore_messages=DEFAULT_IGNORE_MESSAGES + ["ovos.intent.matched",
                                                "ovos.intent.handler.start",
-                                               "ovos.intent.handler.complete"],
+                                               "ovos.intent.handler.complete",
+                                               "recognizer_loop:audio_output_start",
+                                               "recognizer_loop:audio_output_end"],
 )
 ```
 
@@ -57,7 +59,10 @@ For a case with an intent, the test requires these message types in this order.
 6. `ovos.utterance.handled`
 
 The number of messages must match. ovos-core also sends `ovos.intent.matched`, `ovos.intent.handler.start`
-and `ovos.intent.handler.complete`, so put them in `ignore_messages`, as the example does.
+and `ovos.intent.handler.complete`.
+When the skill speaks, `MiniCroft` also sends `recognizer_loop:audio_output_start` and
+`recognizer_loop:audio_output_end`.
+Put all five in `ignore_messages`, as the example does.
 
 For a line of `no_match.test`, the test requires the source utterance, `complete_intent_failure` and `ovos.utterance.handled`.
 ovos-core sends the no-match message as `ovos.intent.unmatched`, so the type check of such a case fails with it.
@@ -72,7 +77,8 @@ The shared `MiniCroft` boots the [lean default pipeline](minicroft.md#lean-defau
 The `M2V` cases cannot match, so give `pipelines` without that family.
 
 All classes share one `MiniCroft` for each pair of skill id and languages. Only one instance stays alive.
-`m2v_warmup` is the maximum number of seconds to wait after the boot for the model2vec label sync. `0` skips the wait.
+`m2v_warmup` limits the wait after the boot for the model2vec label sync, in seconds. The limit is at least 5 seconds.
+When no intent registers in that time, the wait is 3.5 seconds longer. `0` skips the wait.
 
 ## IntentCase
 
@@ -117,7 +123,7 @@ With `known_intents`, a file for another intent raises `AssertionError`.
 | `pipelines` | `None` | `{class suffix: stages}` |
 | `ignore_messages` | `None` | Types to discard. A list replaces the default |
 | `timeout` | `30` | Seconds for each case |
-| `m2v_warmup` | `10.0` | Maximum wait for model2vec |
+| `m2v_warmup` | `10.0` | Limit of the wait for model2vec, at least 5 seconds. `0` skips the wait |
 
 ## Discovery without a call
 

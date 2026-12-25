@@ -42,9 +42,9 @@ It takes the items from `media_list` or `results`.
 | :--- | :--- | :--- |
 | `messages` | required | The recorded messages |
 | `min_results` | `0` | The minimum number of items |
-| `media_type` | `None` | Each item has this `media_type` |
+| `media_type` | `None` | Each item has this `media_type`. The check runs only with `min_results` above 0 or with `expected_media` |
 | `expected_media` | `None` | For each dictionary, one item has all of its keys and values |
-| `stream_url_contains` | `None` | The URI of `ovos.common_play.start` contains this text |
+| `stream_url_contains` | `None` | The URI of `ovos.common_play.start` contains this text. `ovos-ocp-pipeline-plugin` does not send this message, so the check fails with it |
 | `expected_stream_url` | `None` | The same check under a second name |
 
 ## OCPTest

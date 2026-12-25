@@ -64,11 +64,11 @@ With `exact=False`, the namespace can be a prefix and the page a part of the nam
 
 ## Template pages
 
-A skill that calls `self.gui.show_weather(...)` or a similar method shows a `SYSTEM_*` template and sets its values.
+A skill that calls `self.gui.show_text(...)` or a similar method shows a `SYSTEM_*` template and sets its values.
 `assert_template_shown` checks the two, and the `SYSTEM_` prefix is optional.
 
 ```python
-gui.assert_template_shown("my-skill.author", "weather", values={"current_temp": 22})
+gui.assert_template_shown("my-skill.author", "TextFrame", values={"text": "Hello"})
 ```
 
 The check does not depend on the display plugin that draws the template.

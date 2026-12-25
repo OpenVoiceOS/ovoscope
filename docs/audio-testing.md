@@ -177,8 +177,8 @@ print(report.mean_wer, report.mean_cer)
 | Parameter | Default | Effect |
 | :--- | :--- | :--- |
 | `tts` | required | The TTS plugin instance |
-| `lang` | `en-US` | Language of synthesis and scoring |
-| `voice` | `None` | Voice id for `get_tts` |
+| `lang` | `en-US` | Language of transcription and scoring. In `direct` mode, also of synthesis. `playback` mode sends `en-US` |
+| `voice` | `None` | Voice id for `get_tts` in `direct` mode. `playback` mode only writes it in the report |
 | `reference_stt` | `None` | The STT that transcribes. With `None`, faster-whisper `tiny` |
 | `mode` | `playback` | `playback` runs `PlaybackService`. `direct` calls `get_tts` only |
 | `speak_timeout` | `30.0` | Seconds for each sentence in `playback` mode |

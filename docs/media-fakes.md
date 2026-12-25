@@ -17,7 +17,7 @@ A real player answers on its own thread, ends a track when it chooses, and does 
 - A worker thread never joins itself.
 - Each thread is a daemon thread, and `end_all()` and `close()` end every thread, also after a failed test.
 
-`ovoscope.media_fakes.TIMEOUT` is the bound of each wait of the fakes.
+The constant `ovoscope.media_fakes.TIMEOUT` holds that bound.
 
 ## PlayerThread
 

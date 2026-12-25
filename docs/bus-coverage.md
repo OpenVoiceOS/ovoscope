@@ -39,6 +39,8 @@ The table has one row for each skill or component, and a `TOTAL` row.
 
 A count of sends is for each message type, for all skills together.
 A message belongs to a skill when its context has `skill_id`. Other messages go to the row `__core__`.
+An expected message with no `skill_id` is different. It goes to the first row that sent the same type,
+and to `__core__` when no row sent that type.
 The `MiniCroft` object appears as `SkillManager`.
 
 `--ovoscope-bus-cov-include` and `--ovoscope-bus-cov-exclude` take a regular expression on the row name.
@@ -61,8 +63,9 @@ The properties `listener_coverage_pct`, `observed_emitter_pct` and `asserted_emi
 
 ## How the data comes
 
-`ovoscope` wraps `on`, `once` and `emit` of `FakeBus` at import. The wrappers record only when global coverage is on,
-so a pytest run also counts the messages of the start of `MiniCroft`.
+`ovoscope` wraps `on`, `once` and `emit` of `FakeBus` at import. The wrappers record only when global coverage is on.
+A pytest run then also lists the types that got a handler before the test, for example during the start of `MiniCroft`.
+It does not count the messages of that start.
 The `add_event` and `bind` methods of `OVOSSkill` give the handlers their skill id.
 
 ---

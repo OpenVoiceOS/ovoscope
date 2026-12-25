@@ -326,7 +326,7 @@ It provides the [`minicroft` fixture](index.md#quickstart) and these options.
 | `--ovoscope-bus-cov-exclude` | `None` | Leave out the components that match this regular expression |
 | `--ovoscope-accuracy-report` | `None` | Write the [intent case](intent-cases.md) accuracy report as JSON |
 | `--ovoscope-accuracy-min` | `None` | Fail the session when the pass rate is below this value, 0.0 to 1.0 |
-| `--ovoscope-accuracy-baseline` | `None` | An earlier JSON report. Fail the session when the accuracy is lower |
+| `--ovoscope-accuracy-baseline` | `None` | An earlier JSON report. Fail the session when a case that passed in that report fails |
 | `--ovoscope-accuracy-tolerant` | `False` | Mark each intent case failure as xfail. Only the gate fails the session |
 | `--ovoscope-accuracy-md` | `None` | Write the accuracy report as Markdown |
 | `--ovoscope-accuracy-top-n` | `10` | Number of hardest utterances in the Markdown report |

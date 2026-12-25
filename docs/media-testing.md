@@ -9,7 +9,12 @@ see: media-backend-conformance.md, media-provider-testing.md
 -->
 
 `ovoscope.media` runs the player of `ovos-media`, `OCPMediaPlayer`, on a `FakeBus`.
-A mock backend stands for the audio backend, and no audio plays.
+No audio plays.
+
+By default, `AudioService` is a mock, so the player does not call the `MockOCPBackend` in `harness.backend`.
+The harness uses that object only to send the end and the error of a track.
+The `assert_backend_*` methods and `played_uris` do not show what the player did.
+Use `assert_player_state` and `assert_now_playing_uri`, or use [a real backend](#real-backend).
 
 ```bash
 uv pip install --prerelease=allow 'ovoscope[media]'
@@ -78,9 +83,9 @@ Each assertion waits up to `settle_timeout` seconds, 2.0 by default.
 | :--- | :--- |
 | `assert_player_state(state)` | `player.state` is `state` |
 | `assert_media_state(state)` | `player.media_state` is `state` |
-| `assert_backend_playing()` | The mock backend plays |
-| `assert_backend_paused()` | The mock backend is paused |
-| `assert_backend_stopped()` | The mock backend does not play |
+| `assert_backend_playing()` | `harness.backend.is_playing` is true |
+| `assert_backend_paused()` | `harness.backend.is_paused` is true |
+| `assert_backend_stopped()` | Both values are false |
 | `assert_now_playing_uri(uri)` | `now_playing.uri` is `uri` |
 
 The harness also has the attributes `player`, `bus`, `backend` and `gui`. `gui` is a `MagicMock`.
@@ -123,7 +128,8 @@ with OCPPlayerHarness() as harness:
     harness.assert_player_state(PlayerState.PLAYING)
 ```
 
-After `recognizer_loop:record_end`, the player waits up to 8 seconds for a `speak` message, then uncorks.
+After `recognizer_loop:record_end`, a corked player waits up to 8 seconds for a `speak` message.
+It uncorks when no such message arrives. `ovos.utterance.handled` also uncorks it.
 Patch `wait_for_message` to skip the wait.
 
 ```python
@@ -154,7 +160,8 @@ with OCPPlayerHarness(backend_factory=make_backend) as harness:
 ```
 
 The harness loads no stream extractor, so it skips the stream check of the player.
-The `assert_backend_*` methods read the fields of the mock backend, so check a real backend directly.
+The `assert_backend_*` methods read `is_playing` and `is_paused` of your backend.
+A real backend does not always have these fields, so check its own state directly.
 
 ## OCPCaptureSession
 

@@ -62,7 +62,7 @@ assert utterance.data["utterances"] == ["turn on the lights"]
 listener.shutdown()
 ```
 
-The audio is bytes or the path of an audio file.
+The audio is WAV bytes, raw PCM bytes or the path of a WAV file.
 
 ## MiniListener
 

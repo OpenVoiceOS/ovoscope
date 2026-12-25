@@ -8,13 +8,14 @@ verify: python3 docs/check_examples.py
 see: end2end-test.md, capture-session.md
 -->
 
-This page shows how to test a skill. All examples use `ovos-skill-hello-world`.
+This page shows how to test a skill. Most examples use `ovos-skill-hello-world`.
 
 ```bash
 uv pip install --prerelease=allow ovoscope ovos-skill-hello-world pytest
 ```
 
-Each example is a pytest test. The `minicroft` fixture starts one `MiniCroft` for each test class.
+The examples with a `test_` function run with pytest. The other examples are plain Python statements.
+The `minicroft` fixture starts one `MiniCroft` for each test class.
 
 ## Check which intent matched
 

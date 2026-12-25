@@ -9,7 +9,8 @@ see: end2end-test.md
 -->
 
 `ovoscope.pydantic_helpers` connects the bus messages of a test with the models of `ovos-pydantic-models`.
-A model checks its fields when you make it, so a wrong field name fails early.
+A model checks its fields when you make it, so a missing required field or a wrong type fails early.
+An unknown field name does not raise an error.
 
 ```bash
 uv pip install --prerelease=allow 'ovoscope[pydantic]'

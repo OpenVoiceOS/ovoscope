@@ -36,7 +36,8 @@ assert_gates(scoreboard)
 ```
 
 The `lang` of a group is the name of the directory under `locale/`.
-`assert_gates` raises `AssertionError` and lists each row that a gating engine missed.
+`assert_gates` raises `AssertionError` when a gating engine fails its gate.
+For each such engine, the message lists at most ten missed rows. `scoreboard` holds all of them in `failures`.
 
 ## Row format
 

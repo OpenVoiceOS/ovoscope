@@ -917,6 +917,13 @@ def _routing_summary(terminalreporter, config):
                       "right, write the list again: ovoscope known-misroutes")
 
 
+def pytest_exception_interact(node, call, report):  # noqa: ARG001
+    """Stop the run when an m2v model does not load: each next boot fails the same way."""
+    from ovoscope.golden_minicroft import ModelNotLoaded
+    if isinstance(call.excinfo.value, ModelNotLoaded):
+        node.session.shouldfail = str(call.excinfo.value)
+
+
 def _note_stale_misroutes(config, items):
     """Find the listed tests that are gone, before -k and -m drop any test."""
     from ovoscope.routing import TALLY

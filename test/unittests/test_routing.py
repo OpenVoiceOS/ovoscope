@@ -1,8 +1,11 @@
 """The m2v routing tally and the session gate the pytest plugin builds on it."""
 from unittest import SkipTest
+from unittest.mock import Mock
 
 import pytest
 
+from ovoscope import M2V_PUBLISHED_MODEL
+from ovoscope.golden_minicroft import ModelNotLoaded, warm_m2v_models
 from ovoscope.routing import RoutingTally
 
 SKILL = "my-skill.author"
@@ -181,3 +184,63 @@ class TestSessionGate:
         result.assert_outcomes(skipped=6)
         assert result.ret == 1
         result.stdout.fnmatch_lines(["*0/6 = 0.0%*gate 80%*", "*routing gate FAILED*"])
+
+
+BOOT_PER_TEST = """
+import pytest
+from ovoscope.routing import TALLY, get_prototype_minicroft
+
+
+@pytest.mark.parametrize("n", range(4))
+def test_row(n):
+    minicroft = get_prototype_minicroft([], lang="en-US")
+    minicroft.stop()
+    TALLY.assert_routed("hello", "my-skill.author:a", [])
+"""
+
+
+class TestModelThatDoesNotLoad:
+
+    @pytest.fixture(autouse=True)
+    def hub_out_of_reach(self, pytester, monkeypatch):
+        pytest.importorskip("ovos_m2v_pipeline")
+        monkeypatch.setenv("HF_HOME", str(pytester.mkdir("empty_model_cache")))
+        monkeypatch.delenv("HF_HUB_CACHE", raising=False)
+        monkeypatch.delenv("HUGGINGFACE_HUB_CACHE", raising=False)
+        monkeypatch.setenv("HF_ENDPOINT", "http://127.0.0.1:9")
+        pytester.makepyfile(test_suite=BOOT_PER_TEST)
+
+    def test_the_first_boot_stops_the_run_and_names_the_model_and_the_error(self, pytester):
+        result = pytester.runpytest_subprocess()
+        result.assert_outcomes(failed=1)
+        assert result.ret == 1
+        result.stdout.fnmatch_lines([
+            f"!*m2v model '{M2V_PUBLISHED_MODEL}' did not load: LocalEntryNotFoundError: *"])
+        result.stdout.no_fnmatch_line("*routing rate*")
+
+    def test_xdist_workers_stop_too(self, pytester):
+        result = pytester.runpytest_subprocess("-n", "2", "-p", "xdist")
+        assert result.ret != 0
+        result.stdout.fnmatch_lines([f"*m2v model '{M2V_PUBLISHED_MODEL}' did not load: *"])
+        result.stdout.no_fnmatch_line("*routing rate*")
+
+
+class TestWarmModels:
+
+    def _minicroft(self, loaded):
+        plugin = Mock(_model_path="some/model", _ensure_model=Mock(return_value=loaded))
+        no_model = Mock(spec=["match_high"])
+        return Mock(**{"intents.pipeline_plugins": {"adapt": no_model, "m2v": plugin}})
+
+    def test_a_loaded_model_leaves_the_minicroft_running(self):
+        minicroft = self._minicroft(loaded=True)
+        warm_m2v_models(minicroft)
+        plugin = minicroft.intents.pipeline_plugins["m2v"]
+        plugin._ensure_model.assert_called_once_with(background_ok=False)
+        minicroft.stop.assert_not_called()
+
+    def test_a_model_that_does_not_load_stops_the_minicroft(self):
+        minicroft = self._minicroft(loaded=False)
+        with pytest.raises(ModelNotLoaded, match="m2v model 'some/model' did not load: "):
+            warm_m2v_models(minicroft)
+        minicroft.stop.assert_called_once_with()

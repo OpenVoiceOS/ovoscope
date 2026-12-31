@@ -33,6 +33,8 @@ minicroft = get_prototype_minicroft(["my-skill.author"], lang="en-US")
 
 `get_prototype_minicroft` calls `get_m2v_minicroft` with the published model and `classifier=False`, then loads the models before the first request. Other keyword arguments, such as `extra_pipelines` or `max_wait`, go to `get_minicroft`. `PIPELINE` is the prototype tier list, for a test that sets `session.pipeline`.
 
+When the model does not load, `get_prototype_minicroft` raises `ovoscope.golden_minicroft.ModelNotLoaded`. The pytest plugin then stops the run, and the message names the model and the error. No request counts as a misroute.
+
 ## Record each routed request
 
 ```python

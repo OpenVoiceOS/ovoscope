@@ -43,6 +43,7 @@ import sys
 import time
 from pathlib import Path
 from typing import Dict, Iterable, List, Optional, Sequence, Union
+from unittest import mock
 
 from ovos_bus_client.message import Message
 from ovos_bus_client.session import Session
@@ -83,6 +84,10 @@ class RootDirMismatch(RuntimeError):
 
 class PresetUnavailable(RuntimeError):
     """A ``--pipeline`` preset cannot boot here; the message says why."""
+
+
+class ModelNotLoaded(RuntimeError):
+    """The model of an m2v stage did not load. It stops a pytest run."""
 
 
 def repo_pipeline(checkout: Path) -> Optional[List[str]]:
@@ -197,11 +202,30 @@ def warm_m2v_models(mc) -> None:
     ovos-m2v-pipeline defers the model load to the first utterance and
     answers that utterance with "still warming up", so a golden run that
     fires straight after READY loses its first row per locale to the load.
+
+    When a model does not load, ``mc`` is stopped and :class:`ModelNotLoaded`
+    names the model and the error.
     """
+    errors = []
+
+    def keep_error(*args, **kwargs):
+        errors.append(sys.exc_info()[1])
+        return mock.DEFAULT  # the wrapped call still writes the log
+
     for plugin in mc.intents.pipeline_plugins.values():
         ensure = getattr(plugin, "_ensure_model", None)
-        if ensure is not None:
-            ensure(background_ok=False)
+        if ensure is None:
+            continue
+        # the plugin catches the error of the load and only logs it
+        with mock.patch.object(LOG, "exception", wraps=LOG.exception,
+                               side_effect=keep_error):
+            loaded = ensure(background_ok=False)
+        if not loaded:
+            mc.stop()
+            reason = (f"{type(errors[-1]).__name__}: {errors[-1]}" if errors
+                      else "the log has the error")
+            raise ModelNotLoaded(
+                f"m2v model {plugin._model_path!r} did not load: {reason}")
 
 
 @dataclasses.dataclass

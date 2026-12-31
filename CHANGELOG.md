@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.17.1a1](https://github.com/OpenVoiceOS/ovoscope/tree/1.17.1a1) (2026-12-31)
+
+[Full Changelog](https://github.com/OpenVoiceOS/ovoscope/compare/1.17.0a3...1.17.1a1)
+
+**Merged pull requests:**
+
+- fix: a model that does not load stops the run and names the error [\#285](https://github.com/OpenVoiceOS/ovoscope/pull/285) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
+
 ## [1.17.0a3](https://github.com/OpenVoiceOS/ovoscope/tree/1.17.0a3) (2026-12-25)
 
 [Full Changelog](https://github.com/OpenVoiceOS/ovoscope/compare/1.17.0a2...1.17.0a3)
@@ -338,10 +346,6 @@
 
 [Full Changelog](https://github.com/OpenVoiceOS/ovoscope/compare/1.6.24a1...1.7.0a1)
 
-**Merged pull requests:**
-
-- feat: multi-engine golden-utterance runner \(ovoscope.golden\) [\#165](https://github.com/OpenVoiceOS/ovoscope/pull/165) ([JarbasAl](https://github.com/JarbasAl))
-
 ## [1.6.24a1](https://github.com/OpenVoiceOS/ovoscope/tree/1.6.24a1) (2026-09-04)
 
 [Full Changelog](https://github.com/OpenVoiceOS/ovoscope/compare/1.6.23a1...1.6.24a1)
@@ -369,7 +373,6 @@
 **Merged pull requests:**
 
 - fix: set session.location with the three-key spec shape [\#167](https://github.com/OpenVoiceOS/ovoscope/pull/167) ([JarbasAl](https://github.com/JarbasAl))
-- fix: carry the captured message list in the e2e count-mismatch assertion [\#166](https://github.com/OpenVoiceOS/ovoscope/pull/166) ([JarbasAl](https://github.com/JarbasAl))
 
 ## [1.6.20a1](https://github.com/OpenVoiceOS/ovoscope/tree/1.6.20a1) (2026-09-03)
 

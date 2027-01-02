@@ -121,6 +121,26 @@ class TestGetMiniCroft(unittest.TestCase):
             mock_stop.assert_called_once()
 
 
+class TestMiniCroftGuiStatus(unittest.TestCase):
+    """``gui.status.request``, which a skill sends to know if a screen is there."""
+
+    def _ask(self, **kwargs):
+        mc = get_minicroft([], **kwargs)
+        self.addCleanup(mc.stop)
+        answers = []
+        mc.bus.on("gui.status.request.response", answers.append)
+        mc.bus.emit(Message("gui.status.request", context={"source": "skill", "destination": "gui"}))
+        return answers
+
+    def test_it_answers_as_a_device_without_a_screen(self):
+        answer, = self._ask()
+        self.assertEqual(answer.data, {"connected": False})
+        self.assertEqual((answer.context["source"], answer.context["destination"]), ("gui", "skill"))
+
+    def test_it_can_stay_silent(self):
+        self.assertEqual(self._ask(answer_gui_status=False), [])
+
+
 class TestMiniCroftSessionManagerBusRestore(unittest.TestCase):
     """MiniCroft must not leak its FakeBus into the process-wide
     SessionManager.bus class attribute after stop().

@@ -480,6 +480,7 @@ class MiniCroft(SkillManager):
                  modernize: bool = True,
                  emit_legacy: bool = True,
                  get_response_timeout: float = 2.0,
+                 answer_gui_status: bool = True,
                  *args, **kwargs):
         # Namespace-migration flags forwarded to the harness FakeBus so callers
         # can choose which bus namespace(s) to exercise:
@@ -695,6 +696,12 @@ class MiniCroft(SkillManager):
         bus = FakeBus(modernize=self._modernize,
                       emit_legacy=self._emit_legacy)
         bus.on("message", self.handle_boot_message)
+
+        # The answer that ovos-gui gives with no screen connected. A skill that
+        # asks with nobody to answer waits three seconds.
+        if answer_gui_status:
+            bus.on("gui.status.request", lambda message: bus.emit(
+                message.reply("gui.status.request.response", {"connected": False})))
 
         # TTS mock: speak_dialog(…, wait=True) blocks in wait_while_speaking on
         # recognizer_loop:audio_output_end. With no real TTS that event never

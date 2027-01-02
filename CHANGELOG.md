@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.17.2a1](https://github.com/OpenVoiceOS/ovoscope/tree/1.17.2a1) (2027-01-02)
+
+[Full Changelog](https://github.com/OpenVoiceOS/ovoscope/compare/1.17.1a1...1.17.2a1)
+
+**Merged pull requests:**
+
+- fix: answer gui.status.request as a device without a screen [\#287](https://github.com/OpenVoiceOS/ovoscope/pull/287) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
+
 ## [1.17.1a1](https://github.com/OpenVoiceOS/ovoscope/tree/1.17.1a1) (2026-12-31)
 
 [Full Changelog](https://github.com/OpenVoiceOS/ovoscope/compare/1.17.0a3...1.17.1a1)
@@ -369,10 +377,6 @@
 ## [1.6.21a1](https://github.com/OpenVoiceOS/ovoscope/tree/1.6.21a1) (2026-09-04)
 
 [Full Changelog](https://github.com/OpenVoiceOS/ovoscope/compare/1.6.20a1...1.6.21a1)
-
-**Merged pull requests:**
-
-- fix: set session.location with the three-key spec shape [\#167](https://github.com/OpenVoiceOS/ovoscope/pull/167) ([JarbasAl](https://github.com/JarbasAl))
 
 ## [1.6.20a1](https://github.com/OpenVoiceOS/ovoscope/tree/1.6.20a1) (2026-09-03)
 

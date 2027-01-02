@@ -57,8 +57,14 @@ Run only one `MiniCroft` at a time in a process.
 | `modernize` | `True` | A legacy topic also reaches listeners of its `ovos.*` topic |
 | `emit_legacy` | `True` | An `ovos.*` topic also reaches listeners of its legacy topic |
 | `get_response_timeout` | `2.0` | Time limit for `get_response` of a skill in a test |
+| `answer_gui_status` | `True` | Answer `gui.status.request` with `{"connected": False}`, as `ovos-gui` does with no screen connected |
 
 `isolate_config` keeps the system configuration and the built-in defaults.
+
+Set `answer_gui_status=False` in two cases:
+
+- The test answers `gui.status.request` itself. The first answer counts.
+- The test needs a device where the GUI service does not run. Each skill that asks for the GUI at its start then waits three seconds.
 
 <!-- check: members ovoscope:MiniCroft -->
 

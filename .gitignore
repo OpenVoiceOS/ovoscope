@@ -38,6 +38,9 @@ coverage.xml
 *.cover
 .hypothesis/
 
+# Dependencies are floors in pyproject.toml, without a lockfile
+uv.lock
+
 # Local configuration
 .env
 .python-version

@@ -1,97 +1,88 @@
-# MediaProvider (Search) Testing with ovoscope
+# Media providers
 
-`MediaProviderHarness` (`ovoscope.media_provider`) tests `opm.media.provider`
-plugins — the in-process **catalog/search** providers introduced by the
-ovos-media sprint to replace OCP search skills. It is the search-side counterpart
-to [`OCPPlayerHarness`](media-testing.md), which drives the *player*.
+<!-- agent-hint
+covers: ovoscope.media_provider, the harness for opm.media.provider plugins
+source: ovoscope/media_provider.py
+generated: no
+verify: python3 docs/check_examples.py
+see: media-testing.md
+-->
 
-> **No extra required.** Unlike the player harness, `MediaProviderHarness` is
-> **duck-typed**: it imports neither `mediavocab` nor `ovos-plugin-manager`'s
-> `MediaProvider` / `QueryContext`. Your *test* supplies the `Signals` /
-> `QueryContext` objects, so ovoscope itself stays dependency-free. The provider
-> package and `mediavocab` only need to be installed for the test that uses it.
+A media provider is an `opm.media.provider` plugin that searches a media catalog. Providers replace OCP search skills.
+`MediaProviderHarness` calls the methods of a provider and checks its results.
+The harness imports no provider class and no `mediavocab` type. The test gives these objects.
 
-## Why a dedicated harness
-
-There is no released loader for the `opm.media.provider` entry-point group, and
-the OCP pipeline does not yet load providers in-process. So the harness models the
-pipeline's *intended* path and removes the boilerplate every provider e2e would
-otherwise repeat:
-
-```
-discover the entry-point  ->  serves(signals, context) gate  ->  search_safe()
-```
-
-## Basic usage
+## Search test
 
 ```python
+from mediavocab import Signals
+
 from ovoscope import MediaProviderHarness
-from mediavocab import MediaType, Signals
-from ovos_plugin_manager.templates.media_provider import QueryContext
 
-h = MediaProviderHarness.from_entrypoint(
-    "music_assistant",                       # opm.media.provider entry-point name
-    config={"url": "http://mass.local:8095"},
-    mock_api=my_mock_client,                 # injected onto provider._api
+harness = MediaProviderHarness.from_entrypoint(
+    "my-provider",
+    config={"url": "http://media.local"},
+    mock_api=mock_client,
 )
-
-# packaging registered the plugin
-h.assert_entrypoint_registered()
-
-# three-axis + context routing gate
-h.assert_routes(Signals(medium=MediaType.MUSIC),
-                QueryContext(supported_playback_types={"audio"}))
-h.assert_not_routes(Signals(medium=MediaType.MUSIC),
-                    QueryContext(supported_playback_types={"video"}))  # audio-only provider
-h.assert_not_routes(Signals(medium=MediaType.MOVIE))
-
-# the never-raising search the pipeline calls — ranked, playable results
-releases = h.assert_returns_playables(Signals(title="worms"))
-assert all(r.uri.startswith("library://") for r in releases)
+harness.assert_entrypoint_registered()
+releases = harness.search(Signals(title="worms"))
+assert releases
 ```
 
-## Constructing the harness
+`mock_api` replaces the client of the provider, in the attribute `_api` by default.
+
+## What a provider needs
+
+The `MediaProvider` class of `ovos-plugin-manager` has the methods `search` and `shutdown`.
+The harness also has drivers for `is_available`, `serves`, `search_safe` and `featured_media`.
+These drivers, `assert_routes`, `assert_not_routes` and `assert_returns_playables` work only
+when your provider defines the method that they call.
+
+## Constructors
 
 | Constructor | Use |
-|---|---|
-| `MediaProviderHarness.from_entrypoint(name, config=None, group="opm.media.provider", mock_api=None, api_attr="_api")` | Discover the provider through its installed entry-point (the real e2e). Raises `AssertionError` if the entry-point is missing or ambiguous. |
-| `MediaProviderHarness.from_class(provider_cls, config=None, mock_api=None, api_attr="_api")` | Wrap a class you already hold (no packaging needed) — handy for unit tests. |
+| :--- | :--- |
+| `from_entrypoint(name, config=None, group="opm.media.provider", mock_api=None, api_attr="_api", call_timeout=30.0)` | Load the plugin by its entry point |
+| `from_class(provider_cls, config=None, mock_api=None, api_attr="_api", call_timeout=30.0)` | Wrap a class that the test has |
 
-`mock_api` is set onto `provider.<api_attr>` (default `_api`) to bypass the lazy,
-network-backed client a provider builds on first use.
+`from_entrypoint` raises `AssertionError` when the entry point is absent or occurs two times.
 
 ## Drivers
 
-Thin pass-throughs mirroring the `MediaProvider` contract:
+<!-- check: members media_provider:MediaProviderHarness -->
 
-| Method | Delegates to |
-|---|---|
-| `is_available()` | `provider.is_available()` |
-| `serves(signals, context=None)` | `provider.serves(...)` |
-| `search(signals, lang="en-us")` | `provider.search(...)` (may raise) |
-| `search_safe(signals, context=None, lang="en-us")` | `provider.search_safe(...)` (never raises) |
-| `featured_media(lang="en-us")` | `provider.featured_media(...)` |
+| Method | Calls on the provider |
+| :--- | :--- |
+| `is_available()` | `is_available()` |
+| `serves(signals, context=None)` | `serves(signals, context)` |
+| `search(signals, lang="en-us")` | `search(signals, lang=lang)` |
+| `search_safe(signals, context=None, lang="en-us")` | `search_safe(signals, context=context, lang=lang)` |
+| `featured_media(lang="en-us")` | `featured_media(lang=lang)` |
+
+A call that takes more than `call_timeout` seconds raises `TimeoutError`.
 
 ## Assertions
 
-| Method | Checks |
-|---|---|
-| `assert_entrypoint_registered(name=None, group=None)` | the provider is discoverable under its entry-point group |
-| `assert_routes(signals, context=None)` | `serves(...)` is `True` |
-| `assert_not_routes(signals, context=None)` | `serves(...)` is `False` |
-| `assert_returns_playables(signals, context=None, lang="en-us")` | `search_safe` returns results, each with a truthy `uri`, a `match_confidence` in `[0,1]`, and a `work`; returns the results |
+<!-- check: members media_provider:MediaProviderHarness -->
 
-## Exposed attributes
+| Method | Requirement |
+| :--- | :--- |
+| `assert_entrypoint_registered(name=None, group=None)` | The entry point exists |
+| `assert_routes(signals, context=None)` | `serves` returns true |
+| `assert_not_routes(signals, context=None)` | `serves` returns false |
+| `assert_returns_playables(signals, context=None, lang="en-us")` | `search_safe` returns results, each with a `uri`, a `work` and a `match_confidence` from 0 to 1 |
 
-| Attribute | Description |
-|---|---|
-| `provider` | the wrapped provider instance |
-| `api` | the injected mock client (for custom `assert_called_with` checks) |
-| `entrypoint_name` / `entrypoint_group` | set when built via `from_entrypoint` |
+## Attributes
 
-## Cross-references
+<!-- check: members media_provider:MediaProviderHarness -->
 
-- `MediaProvider` / `QueryContext` — `ovos_plugin_manager.templates.media_provider`
-- `Signals`, `Release`, `MediaType` — `mediavocab`
-- Player-side harness — [media-testing.md](media-testing.md)
-- OCP *search skill* testing (legacy stack) — [ocp.md](ocp.md)
+| Attribute | Value |
+| :--- | :--- |
+| `provider` | The provider instance |
+| `api` | The `mock_api` object |
+| `entrypoint_name` | Set by `from_entrypoint` |
+| `entrypoint_group` | The entry point group |
+
+---
+
+[← Prev](media-testing.md) · [Home](index.md) · [Next →](media-backend-conformance.md)

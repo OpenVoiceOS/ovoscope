@@ -1,198 +1,193 @@
-# Audio Testing with ovoscope
+# Audio, speech and playback
 
-This document describes how to test `ovos-audio` services using the harness
-classes provided in `ovoscope.audio`.
+<!-- agent-hint
+covers: ovoscope.audio harnesses for ovos-audio, and the TTS intelligibility harness
+source: ovoscope/audio.py, ovoscope/tts_intelligibility.py, pyproject.toml
+generated: no
+verify: python3 docs/check_examples.py
+see: listener.md, media-testing.md
+-->
 
-> **Prerequisite:** Audio testing harnesses require the `audio` extra.
-> Install it with: `pip install ovoscope[audio]` (or `ovos-audio` which includes it).
+`ovoscope.audio` runs the services of `ovos-audio` on a `FakeBus`, with a mock backend and a mock TTS.
+No sound plays.
 
-## When to Use Which Harness
-
-| Scenario | Harness |
-|---|---|
-| Testing AudioService backend selection, ducking, stop-guard, session validation | `AudioServiceHarness` |
-| Testing PlaybackService TTS synthesis, queuing, speak lifecycle events | `PlaybackServiceHarness` |
-| Capturing and asserting bus message sequences during audio interactions | `AudioCaptureSession` |
-
-### AudioServiceHarness
-
-`AudioServiceHarness` — `ovoscope/audio.py`
-
-Wraps `AudioService` (from `ovos_audio.audio`) with a `MockAudioBackend` on a
-`FakeBus`. Use it when your test exercises the audio routing layer — backend
-selection by URI scheme, volume ducking on speech events, the 1-second stop
-guard, or session-source validation.
-
-```python
-from ovoscope.audio import AudioServiceHarness
-from ovos_bus_client.message import Message
-
-with AudioServiceHarness() as h:
-    h.play(["http://example.com/track.mp3"])
-    h.assert_playing()
-    # Duck the volume as OVOS starts speaking
-    h.bus.emit(Message("recognizer_loop:audio_output_start"))
-    h.assert_volume_lowered()
+```bash
+uv pip install --prerelease=allow 'ovoscope[audio]'
 ```
 
-### PlaybackServiceHarness
+| Harness | Runs |
+| :--- | :--- |
+| `AudioServiceHarness` | `AudioService`: backends, volume ducking, the stop guard |
+| `PlaybackServiceHarness` | `PlaybackService`: TTS, the playback events, the listen trigger |
+| `AudioCaptureSession` | A recorder for audio messages |
 
-`PlaybackServiceHarness` — `ovoscope/audio.py`
+## Audio service
 
-Wraps `PlaybackService` (from `ovos_audio.service`) with a `MockTTS` on a
-`FakeBus`. Use it when testing TTS execution flow: `speak` messages, the
-`recognizer_loop:audio_output_start/end` lifecycle, and optional mic-listen
-triggers after speech.
+```python
+from ovos_bus_client.message import Message
+
+from ovoscope.audio import AudioServiceHarness
+
+with AudioServiceHarness() as harness:
+    harness.play(["http://example.com/track.mp3"])
+    harness.assert_playing()
+    harness.bus.emit(Message("recognizer_loop:audio_output_start"))
+    harness.assert_volume_lowered()
+```
+
+<!-- check: params audio:AudioServiceHarness -->
+
+| Parameter | Default | Effect |
+| :--- | :--- | :--- |
+| `backend_name` | `mock` | Name of the mock backend |
+| `validate_source` | `False` | Check the session source |
+| `disable_ocp` | `True` | Passed to `AudioService`. The harness loads no plugin, so the value has no effect |
+| `modernize` | `True` | A legacy topic also reaches `ovos.*` listeners |
+| `emit_legacy` | `True` | An `ovos.*` topic also reaches legacy listeners |
+
+<!-- check: members audio:AudioServiceHarness -->
+
+| Method | Effect |
+| :--- | :--- |
+| `play(tracks, backend=None, repeat=False)` | Send the play message |
+| `pause()`, `resume()`, `stop()` | Send the message |
+| `queue(tracks)` | Add tracks. Before a play, or after a stop, play them |
+| `get_track_info()` | Return the data of the track reply |
+| `list_backends()` | Return the data of the backend reply |
+| `assert_playing()` | The backend plays |
+| `assert_paused()` | The backend is paused |
+| `assert_stopped()` | The backend does not play and is not paused |
+| `assert_volume_lowered()` | `lower_volume()` ran |
+| `assert_volume_restored()` | `restore_volume()` ran |
+
+`AudioService` ignores a stop in the first second after play. Wait more than one second before `stop()`.
+
+```python
+import time
+
+from ovoscope.audio import AudioServiceHarness
+
+with AudioServiceHarness() as harness:
+    harness.play(["http://example.com/song.mp3"])
+    time.sleep(1.1)
+    harness.stop()
+    harness.assert_stopped()
+```
+
+`MockAudioBackend` records the calls.
+
+<!-- check: members audio:MockAudioBackend -->
+
+| Attribute | Value |
+| :--- | :--- |
+| `played_tracks` | The URIs of the last play message, and the URIs that `queue()` added after it |
+| `is_playing` | `True` after `play()` |
+| `is_paused` | `True` after `pause()` |
+| `current_track` | The first URI of the last list |
+| `lower_volume_calls` | Number of `lower_volume()` calls |
+| `restore_volume_calls` | Number of `restore_volume()` calls |
+| `reset()` | Clear the records |
+
+## Playback service
 
 ```python
 from ovoscope.audio import PlaybackServiceHarness
 
-with PlaybackServiceHarness() as h:
-    h.speak("hello world")
-    h.assert_spoke("hello world")
-    h.assert_audio_output_ended()
+with PlaybackServiceHarness() as harness:
+    harness.speak("hello world")
+    harness.assert_spoke("hello world")
+    harness.assert_audio_output_ended()
 ```
 
-## Stop Guard Pitfall
+<!-- check: params audio:PlaybackServiceHarness -->
 
-`AudioService._stop()` — `ovos-audio/ovos_audio/audio.py` — checks
-`time.monotonic() - self.play_start_time > 1`. If stop is called within 1
-second of `play()`, the stop command is silently ignored.
+| Parameter | Default | Effect |
+| :--- | :--- | :--- |
+| `validate_source` | `False` | Check the session source |
+| `disable_ocp` | `True` | Do not load the OCP plugin |
+| `tts` | `None` | A TTS instance. With `None`, `MockTTS` |
+| `modernize` | `True` | A legacy topic also reaches `ovos.*` listeners |
+| `emit_legacy` | `True` | An `ovos.*` topic also reaches legacy listeners |
 
-**Tests that call `stop()` must sleep at least 1.1 seconds after `play()`:**
+<!-- check: members audio:PlaybackServiceHarness -->
 
-```python
-import time
-from ovoscope.audio import AudioServiceHarness
+| Member | Effect |
+| :--- | :--- |
+| `speak(utterance, expect_response=False, timeout=10.0)` | Send `ovos.utterance.speak` and wait for the end of playback |
+| `stop()` | Send `mycroft.stop` |
+| `assert_spoke(text)` | `MockTTS` synthesised the text |
+| `assert_audio_output_started(timeout=3.0)` | `ovos.audio.output.started` arrived |
+| `assert_audio_output_ended(timeout=3.0)` | `ovos.audio.output.ended` arrived |
+| `assert_mic_listen(timeout=3.0)` | `ovos.mic.listen` arrived |
+| `captured_wavs` | The files that playback received |
 
-with AudioServiceHarness() as h:
-    h.play(["http://example.com/song.mp3"])
-    time.sleep(1.1)   # bypass stop guard
-    h.stop()
-    h.assert_stopped()
-```
+The harness replaces `play_audio` of `ovos_audio.playback` with a stub.
+The TTS queue is process-wide, so only one `PlaybackServiceHarness` can be active. A second one raises `RuntimeError`.
 
-## play_audio Patch Rationale
+`MockTTS` writes a silent WAV file and records each sentence in `spoken_utterances`.
 
-`PlaybackThread._play()` — `ovos-audio/ovos_audio/playback.py` — calls
-`play_audio(data)` then waits on the returned process object. Without patching,
-this would invoke a real audio player binary (sox, aplay, paplay, mpg123).
+## AudioCaptureSession
 
-`PlaybackServiceHarness` patches `ovos_audio.playback.play_audio` to return a
-mock `Popen`-like object whose `communicate()` and `wait()` are no-ops. This
-keeps tests fast and independent of the host audio stack.
+`AudioCaptureSession(bus)` records the messages whose type starts with one of these prefixes:
+`mycroft.audio.`, `ovos.audio.output`, `recognizer_loop:audio_output`, `ovos.mic.listen` and `mycroft.mic.listen`.
+Use it as a context manager, then read `messages` and `message_types`.
+`assert_sequence(*types)` requires the types in this order, and other types can come between them.
 
-## FakeBus wait_for_response Limitation
+## Reply messages
 
-`FakeBus.wait_for_response()` uses a real WebSocket-style round-trip expectation
-that does not work for synchronous in-process handlers. When a service handler
-emits a reply synchronously (before `wait_for_response` sets up its internal
-listener), the reply is lost.
-
-Use the subscribe-emit-wait pattern instead:
+Subscribe to the reply before you send the request.
 
 ```python
 import threading
-from ovoscope.audio import AudioServiceHarness
+
 from ovos_bus_client.message import Message
 
-reply_data = {}
+from ovoscope.audio import AudioServiceHarness
+
 done = threading.Event()
 
-def _on_reply(msg):
-    reply_data.update(msg.data)
-    done.set()
-
-with AudioServiceHarness() as h:
-    h.bus.on("mycroft.audio.service.track_info_reply", _on_reply)
-    h.bus.emit(Message("mycroft.audio.service.track_info"))
-    done.wait(timeout=2)
-    h.bus.remove("mycroft.audio.service.track_info_reply", _on_reply)
+with AudioServiceHarness() as harness:
+    harness.bus.on("mycroft.audio.service.track_info_reply", lambda m: done.set())
+    harness.bus.emit(Message("mycroft.audio.service.track_info"))
+    assert done.wait(timeout=2)
 ```
 
-`AudioServiceHarness.get_track_info()` and `list_backends()` already implement
-this pattern internally — `ovoscope/audio.py`.
+## TTS intelligibility
 
-## API Reference
+`ovoscope.tts_intelligibility` sends sentences to a TTS plugin and transcribes the audio with a reference STT.
+It reports the word error rate and the character error rate.
 
-### MockAudioBackend
+```bash
+uv pip install --prerelease=allow 'ovoscope[tts]'
+```
 
-`MockAudioBackend` — `ovoscope/audio.py`
+```python
+from ovoscope.tts_intelligibility import TTSIntelligibilityHarness
 
-| Attribute / Method | Type | Description |
-|---|---|---|
-| `played_tracks` | `List[str]` | All URIs passed to `add_list()` |
-| `is_playing` | `bool` | True after `play()`, False after `stop()` |
-| `is_paused` | `bool` | True after `pause()`, False after `resume()` |
-| `current_track` | `Optional[str]` | First URI from last `add_list()` call |
-| `lower_volume_calls` | `int` | Number of times `lower_volume()` was called |
-| `restore_volume_calls` | `int` | Number of times `restore_volume()` was called |
-| `stop()` | `bool` | Always returns `True` (required by AudioService) |
-| `reset()` | `None` | Clears all state back to initial values |
+with TTSIntelligibilityHarness(tts, lang="en-US") as harness:
+    report = harness.score(["hello world", "what time is it"])
 
-### AudioServiceHarness
+print(report.mean_wer, report.mean_cer)
+```
 
-`AudioServiceHarness` — `ovoscope/audio.py`
+`tts` is the instance of the plugin under test.
 
-| Method | Description |
-|---|---|
-| `play(tracks, backend=None, repeat=False)` | Emit play message and sleep briefly |
-| `pause()` | Emit pause message |
-| `resume()` | Emit resume message |
-| `stop()` | Emit stop message |
-| `queue(tracks)` | Emit queue message |
-| `get_track_info()` | Subscribe, emit, wait, return reply data dict |
-| `list_backends()` | Subscribe, emit, wait, return reply data dict |
-| `assert_playing()` | Raise if backend.is_playing is False |
-| `assert_paused()` | Raise if backend.is_paused is False |
-| `assert_stopped()` | Raise if is_playing or is_paused is True |
-| `assert_volume_lowered()` | Raise if lower_volume_calls == 0 |
-| `assert_volume_restored()` | Raise if restore_volume_calls == 0 |
+<!-- check: params tts_intelligibility:TTSIntelligibilityHarness -->
 
-### MockTTS
+| Parameter | Default | Effect |
+| :--- | :--- | :--- |
+| `tts` | required | The TTS plugin instance |
+| `lang` | `en-US` | Language of transcription and scoring. In `direct` mode, also of synthesis. `playback` mode sends `en-US` |
+| `voice` | `None` | Voice id for `get_tts` in `direct` mode. `playback` mode only writes it in the report |
+| `reference_stt` | `None` | The STT that transcribes. With `None`, faster-whisper `tiny` |
+| `mode` | `playback` | `playback` runs `PlaybackService`. `direct` calls `get_tts` only |
+| `speak_timeout` | `30.0` | Seconds for each sentence in `playback` mode |
 
-`MockTTS` — `ovoscope/audio.py`
+`score_one(utterance)` returns one `UtteranceScore`, and `score(utterances)` returns an `IntelligibilityReport`.
+`score_tts_intelligibility(tts, utterances, ...)` does both steps of the example in one call.
+When `UtteranceScore.transcribe_failed` is `True`, the reference STT failed, and the error rates say nothing about the TTS.
+`IntelligibilityReport` also has `to_dict()` and `to_markdown_row()`.
 
-| Attribute / Method | Description |
-|---|---|
-| `spoken_utterances` | List of sentences passed to `get_tts()` |
-| `SILENT_WAV` | 44-byte valid WAV class constant |
-| `get_tts(sentence, wav_file, ...)` | Write silent WAV, record utterance |
-| `reset()` | Clear `spoken_utterances` |
+---
 
-### PlaybackServiceHarness
-
-`PlaybackServiceHarness` — `ovoscope/audio.py`
-
-| Method | Description |
-|---|---|
-| `speak(utterance, expect_response=False, timeout=5.0)` | Emit speak, wait for audio_output_end |
-| `stop()` | Emit mycroft.stop |
-| `assert_spoke(text)` | Raise if text not in mock_tts.spoken_utterances |
-| `assert_audio_output_started(timeout=3.0)` | Raise if event not fired |
-| `assert_audio_output_ended(timeout=3.0)` | Raise if event not fired |
-| `assert_mic_listen(timeout=3.0)` | Raise if mycroft.mic.listen not fired |
-
-### AudioCaptureSession
-
-`AudioCaptureSession` — `ovoscope/audio.py`
-
-| Method / Property | Description |
-|---|---|
-| `start()` / `stop()` | Subscribe/unsubscribe from FakeBus |
-| `__enter__` / `__exit__` | Context manager interface |
-| `messages` | List of captured `Message` objects |
-| `message_types` | List of captured `msg_type` strings |
-| `assert_sequence(*types)` | Assert types appear in order as a subsequence |
-
-Default `track_prefixes` captures: `"mycroft.audio."`,
-`"recognizer_loop:audio_output"`, `"mycroft.mic.listen"`.
-
-## Cross-References
-
-- `AudioService` — `ovos-audio/ovos_audio/audio.py`
-- `PlaybackService` — `ovos-audio/ovos_audio/service.py`
-- `PlaybackThread` — `ovos-audio/ovos_audio/playback.py`
-- `AudioBackend` (base class) — `ovos_plugin_manager.templates.audio.AudioBackend`
-- `TTS` (base class) — `ovos_plugin_manager.templates.tts.TTS`
-- End-to-end tests — `ovos-audio/test/end2end/`
+[← Prev](pydantic-integration.md) · [Home](index.md) · [Next →](media-testing.md)
